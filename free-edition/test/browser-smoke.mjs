@@ -14,7 +14,7 @@ function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async 
 const env={WORKSPACE_TOKEN:'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',DAILY_AI_CALLS:'5',
   DB:{prepare:prepared,async batch(stmts){db.exec('BEGIN');try{for(const s of stmts)await s.run();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}},
   AI:{async run(){return {choices:[{message:{content:'Your sample project plan: define goals, assign actions, review results.'}}]};}},
-  ASSETS:{async fetch(req){const path=new URL(req.url).pathname;const file=path==='/'?'index.html':path.slice(1);if(!/^(?:[a-z-]+\.(?:js|html|css)|vendor\/pdf\/[a-zA-Z0-9_./-]+)$/.test(file)||file.includes('..'))return new Response('Not found',{status:404});let data;try{data=readFileSync(new URL('../public/'+file,import.meta.url));}catch{return new Response('Not found',{status:404});}const type=/\.m?js$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'"}});}}
+  ASSETS:{async fetch(req){const path=new URL(req.url).pathname;const file=path==='/'?'index.html':path==='/rag'?'rag.html':path.slice(1);if(!/^(?:[a-z-]+\.(?:js|html|css)|vendor\/pdf\/[a-zA-Z0-9_./-]+)$/.test(file)||file.includes('..'))return new Response('Not found',{status:404});let data;try{data=readFileSync(new URL('../public/'+file,import.meta.url));}catch{return new Response('Not found',{status:404});}const type=/\.m?js$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'"}});}}
 };
 let server;
 try{
@@ -142,6 +142,47 @@ try{
     assert.equal(await page.locator('#gpu-report progress').count(),6);
     await page.evaluate(()=>location.hash='');
     await page.locator('#logout').click();await page.locator('#login:not(.hidden)').waitFor();
+    // Private /rag view with its own sign-in, no general workspace data or remote local-file requests.
+    await page.goto('http://127.0.0.1:'+server.address().port+'/rag');
+    await page.locator('#login').waitFor();
+    await page.locator('#token').fill(env.WORKSPACE_TOKEN);
+    await page.locator('#auth button').click();
+    await page.locator('#welcome').waitFor();
+    if(process.env.SCREENSHOT_DIR)await page.screenshot({path:process.env.SCREENSHOT_DIR+'/rag.png'});
+    const requests=[];
+    page.on('request',r=>{if(r.method()==='POST')requests.push(r.url());});
+    const local=async(name,content)=>page.locator('#file').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(content)});
+    const question=async q=>{
+      await page.locator('#question').fill(q);await page.locator('#send').click();
+      await page.locator('article:last-child .answer').first().waitFor();
+      return page.locator('article:last-child').textContent();
+    };
+    await local('OVER ALL MEETING FILE.csv','Banner\nCURRENT STATUS,BUYER NO,ORDER NO,PO QTY,SEW BLANCE QTY,PACKED BAL QTY,Remarks\nRUNNING,55UK,12019,30,-10,-8,private\nRUNNING,55UK,12019,30,-10,-8,private\nCLOSED,55UK,12018,800,-100,-300,closed\nRUNNING,39,120190,40,-2,-5,ignore');
+    await page.locator('#chat').waitFor();
+    assert.match(await page.locator('#scope').textContent(),/RUNNING.*2 rows/);
+    assert.match(await question('What is the sewing balance for buyer 55UK?'),/-10/);
+    await page.locator('#format').selectOption('table');
+    assert.match(await question('What about packing?'),/-8/);
+    await page.locator('article:last-child td').first().waitFor();
+    assert.doesNotMatch(await page.locator('article:last-child table').textContent(),/private|120190|12018/);
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.SCREENSHOT_DIR)await page.screenshot({path:process.env.SCREENSHOT_DIR+'/rag-mobile.png'});
+    assert.match(await question('Order 1201'),/Information not found/);
+    await page.locator('#rules').click();await page.locator('#values').fill('CLOSED');
+    await page.locator('#apply').click();assert.equal(await page.locator('article').count(),0);
+    assert.match(await question('Total PO quantity'),/800/);
+    await page.locator('#change').click();
+    await local('Factory.txt','The packing deadline is Friday. Cutting ends Monday.');
+    assert.match(await question('When is the packing deadline?'),/Friday/);
+    assert.match(await question('When is the sewing deadline?'),/Information not found/);
+    assert.deepEqual(requests,[]);
+    await page.locator('#change').click();
+    await page.locator('#library').click();
+    await page.locator('#documents button').filter({hasText:'Overall Meeting.csv'}).click();
+    assert.match(await question('Total PO quantity'),/600/);
+    await page.locator('#out').click();await page.locator('#login').waitFor();
+    assert.equal(await page.locator('article').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS: real Chromium login, notes, tasks, chat, note sources, usage dashboard, mobile width and logout (mock cloud bindings).');
   }finally{await browser.close();}
