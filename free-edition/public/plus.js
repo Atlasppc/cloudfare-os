@@ -4,6 +4,44 @@ const $=id=>document.getElementById(id);
 const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
 export function connectPlus({api,notice,el,button,empty,load,state,show}){
   let doc=null,parsed=null,plus=null,busy=false,driveReady=false,generation=0;
+  let action,epochKey=0;
+  function clearKey(){
+    epochKey++;
+    $('key-form').classList.add('hidden');
+    $('key-result').classList.add('hidden');
+    $('key-value').value=$('owner-proof').value='';
+    $('copy-key').textContent='Copy header';
+  }
+  function keyPrompt(kind){
+    clearKey();action=kind;
+    $('confirm-key').textContent=kind==='revoke'?'Revoke access':plus?.automation.mcpWrite?'Replace existing key':'Create key';
+    $('key-form').classList.remove('hidden');$('owner-proof').focus();
+  }
+  $('issue-key').onclick=()=>keyPrompt('rotate');
+  $('revoke-key').onclick=()=>keyPrompt('revoke');
+  $('cancel-key').onclick=$('hide-key').onclick=clearKey;
+  $('copy-key').onclick=async()=>{
+    try{await navigator.clipboard.writeText($('key-value').value);$('copy-key').textContent='Copied';}
+    catch{$('key-value').select();notice('Copy the selected header manually.',true);}
+  };
+  $('key-form').onsubmit=async e=>{
+    e.preventDefault();
+    const epoch=epochKey, token=$('owner-proof').value;
+    $('owner-proof').value='';
+    const buttons=['issue-key','revoke-key','confirm-key','cancel-key'];
+    buttons.forEach(id=>$(id).disabled=true);
+    try{
+      const result=await api('/plus','POST',{action,token});
+      if(epoch!==epochKey)return;
+      clearKey();
+      if(result.key){
+        $('key-value').value='Authorization: Bearer '+result.key;
+        $('key-result').classList.remove('hidden');
+      }
+      await refresh();
+    }catch(err){notice(err.message,true);}
+    finally{buttons.forEach(id=>$(id).disabled=false);}
+  };
   const setBusy=v=>{busy=v;for(const id of ['doc-parse','doc-save','restore-run','backup-run','automation-run','dashboard-save','drive-choose'])$(id).disabled=v;};
   const guarded=fn=>async()=>{if(busy)return;setBusy(true);try{await fn();}catch(e){notice(e.message,true);}finally{setBusy(false);}};
   const download=(data,name)=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -19,7 +57,9 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     if(!plus)return;const a=plus.automation;
     $('auto-enabled').checked=!!a.enabled;$('auto-telegram').checked=!!a.telegram;
     $('auto-telegram').disabled=!a.telegramConfigured;$('telegram-status').textContent=a.telegramConfigured?'Telegram configured; choose whether to send counts.':'Optional: configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID as Worker secrets.';
-    $('mcp-status').textContent=a.mcpConfigured?'Read-only MCP is configured.':'MCP disabled until you add a separate MCP_TOKEN Worker secret.';
+    $('mcp-status').textContent=(a.mcpWrite?'Read/write key active':'No read/write key')+(a.mcpConfigured?' · Read-only access enabled':'');
+    $('issue-key').textContent=a.mcpWrite?'Replace read/write key':'Create read/write key';
+    $('revoke-key').classList.toggle('hidden',!a.mcpWrite);
     $('mcp-url').textContent=location.origin+'/mcp';
     $('auto-open').textContent=a.today.open_count;$('auto-due').textContent=a.today.due_count;
     const runs=$('auto-history');runs.replaceChildren();
@@ -95,6 +135,6 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     for(const d of data.documents||[]){try{if(d.ready!==1||!Array.isArray(d.chunks)||d.chunks.length>60)throw Error('Invalid document.');const chunks=d.chunks.map(c=>c.body);const ok=await upload(d.title,d.kind,chunks,d.id);ok?done++:skipped++;}catch{failed++;}$('restore-status').textContent=done+' restored / '+skipped+' skipped / '+failed+' failed';}
     await load();await refresh();notice('Restore finished: '+done+' restored, '+skipped+' skipped, '+failed+' failed.',!!failed);
   }));
-  function reset(){generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
-  return {refresh,onEnter,reset,backup};
+  function reset(){clearKey();generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
+  return {refresh,onEnter,reset,backup,clearKey};
 }
