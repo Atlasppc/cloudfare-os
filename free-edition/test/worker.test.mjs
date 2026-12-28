@@ -248,3 +248,34 @@ test('Colab codes authorize only the last question, expire and allow one reply',
   assert.equal((await f.req('/api/chats/'+id)).data.messages.at(-1).content,'[Colab] 20 short');
   assert.equal(f.env.AI.calls.length,0);
 });
+
+test('paired Colab API isolates key scopes, sends one job and revokes cleanly',async()=>{
+  const f=fixture(),client='orb_sk_'+'a'.repeat(43),nb='orb_nb_'+'b'.repeat(43);
+  const sha=async s=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))).toString('hex');
+  const pair=[await sha(client),await sha(nb),2].join('.');
+  const api=(path,key,payload)=>f.req('/api/v1/'+path,payload?'POST':'GET',payload,{noCookie:true,origin:false,headers:{authorization:'Bearer '+key}});
+  const read=()=>api('notebook',nb,{action:'read'});
+  assert.equal((await f.req('/api/studio','POST',{action:'pair',pair})).status,401);
+  await f.login();
+  assert.equal((await f.req('/api/studio','POST',{action:'pair',pair})).status,200);
+  const model=(await api('models',client)).data.data[0].id;
+  assert.equal(model,'qwen3:1.7b');
+  assert.equal((await api('models',nb)).status,401);
+  assert.equal((await api('notebook',client,{action:'read'})).status,401);
+  const prompt={model,messages:[{role:'user',content:'1000 - 820?'}]};
+  assert.equal((await api('chat/completions',client,{...prompt,stream:true})).status,400);
+  const waiting=api('chat/completions',client,prompt);
+  let job;
+  for(let i=0;i<50&&!job;i++){await new Promise(r=>setTimeout(r,20));job=(await read()).data.job;}
+  assert.ok(job);
+  assert.equal((await api('chat/completions',client,prompt)).status,409);
+  const reply=()=>api('notebook',nb,{action:'answer',job,content:'180'});
+  assert.equal((await reply()).status,200);
+  assert.equal((await reply()).status,409);
+  assert.equal((await waiting).data.choices[0].message.content,'180');
+  assert.equal((await read()).data.job,null);
+  assert.equal(f.env.DB.raw.prepare('SELECT request,answer FROM orbit_studio').get().answer,null);
+  assert.equal(f.env.AI.calls.length,0);
+  await f.req('/api/studio','POST',{action:'revoke'});
+  assert.equal((await api('models',client)).status,401);
+});
