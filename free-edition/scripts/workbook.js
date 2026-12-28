@@ -90,7 +90,8 @@ async function extract(buffer,range){
       if(tag==='row'){
         r=a.r?Number(a.r):r+1;
         row=r>=from&&r<=to?[]:null;col=-1;
-        if(r>to)more=true;
+      }else if(r>to&&(tag==='v'||tag==='t')){
+        more=true;
       }else if(tag==='c'&&row){
         col=a.r?column(a.r):col+1;inCell=true;type=a.t||'';text='';
       }else if(inCell&&(tag==='v'||(tag==='t'&&type==='inlineStr'))){inside=true;part=tag;}
