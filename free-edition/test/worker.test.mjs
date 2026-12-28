@@ -226,3 +226,25 @@ test('MCP owner keys require reauthentication, enforce scopes and support revoca
   await issue('revoke');
   assert.equal((await call('list_tasks',{},next)).status,401);
 });
+
+test('Colab codes authorize only the last question, expire and allow one reply',async()=>{
+  const f=fixture();await f.login();
+  const id=(await f.req('/api/chats','POST',{title:'Notebook'})).data.id;
+  const ask=extra=>f.req('/api/chats/'+id+'/send','POST',{prompt:'Plan 100 actual 80',model:'colab',...extra});
+  const call=(key,action='read',answer='20 short',origin=false)=>f.req('/api/notebook','POST',{action,answer},{origin,noCookie:true,headers:{authorization:'Bearer '+key}});
+  assert.equal((await ask({useNotes:true})).status,400);
+  const old=(await ask()).data.code;
+  const key=(await ask()).data.code;
+  assert.equal((await call(old)).status,409);
+  assert.equal((await call(key+'x')).status,401);
+  assert.equal((await call(key,'read','','https://other.example')).status,403);
+  assert.deepEqual((await call(key)).data,{prompt:'Plan 100 actual 80'});
+  assert.equal((await call(key,'reply','')).status,400);
+  const real=Date.now;
+  try{Date.now=()=>real()+1210000;assert.equal((await call(key)).status,401);}finally{Date.now=real;}
+  assert.equal((await call(key,'reply')).status,200);
+  assert.equal((await call(key,'reply')).status,409);
+  assert.equal((await call(key)).status,409);
+  assert.equal((await f.req('/api/chats/'+id)).data.messages.at(-1).content,'[Colab] 20 short');
+  assert.equal(f.env.AI.calls.length,0);
+});

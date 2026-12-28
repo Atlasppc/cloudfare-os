@@ -59,6 +59,16 @@ try{
     await page.locator('#send').click();
     await page.getByText('Your sample project plan:',{exact:false}).waitFor();
     await page.getByText('Notes used: Sewing reference',{exact:true}).waitFor();
+    await page.locator('#notebook-mode').check();
+    await page.locator('#prompt').fill('What is 100 minus 80?');
+    await page.locator('#send').click();
+    await page.locator('#notebook-result:not(.hidden)').waitFor();
+    const code=await page.locator('#notebook-code').inputValue();
+    const reply=await fetch('http://127.0.0.1:'+server.address().port+'/api/notebook',{method:'POST',headers:{authorization:'Bearer '+code,'content-type':'application/json'},body:JSON.stringify({action:'reply',answer:'Twenty units'})});
+    assert.equal(reply.status,200);
+    await page.locator('#check-notebook').click();
+    await page.getByText('[Colab] Twenty units',{exact:true}).waitFor();
+    await page.locator('#notebook-mode').uncheck();
     await page.locator('button[data-view="documents"]').click();
     await page.locator('#document-file').setInputFiles({name:'Production.csv',mimeType:'text/csv',buffer:Buffer.from('Product,Plan,Actual\nA,100,75\nB,200,180')});
     await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('Sheet: Production.csv',{exact:false}).waitFor();

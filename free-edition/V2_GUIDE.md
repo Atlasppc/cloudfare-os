@@ -56,3 +56,13 @@ Keep the account on Workers Free; ordinary Workers, D1, static assets, Workers A
 Daily Workers/D1/AI limits are account-wide; the app's attempt cap is supplementary. If limits are reached, wait for reset; never upgrade automatically. Workers Free CPU is tight, so operating on bounded data and parsing in the browser is deliberate. Large backups or slow upstream services may fail; export smaller sets or retry after the limit resets.
 
 Tests: `pnpm test` (SQLite-backed contract and import tests); `pnpm run test:browser` (bundles PDF.js and runs actual Chromium with mock D1/AI, including local CSV, XLSX and PDF fixtures). Live authenticated database, external credentials and inference must be verified separately with the owner after deploy.
+
+## Interactive Colab and the daily digest
+
+For scheduled work, put each follow-up in Tasks and give it a due date. In Automation, enable the daily digest and save. The 03:30 UTC trigger runs at 09:00 IST. Run now consumes the same daily slot. Recent runs shows counts even without Telegram. Enabling Telegram requires both Worker secrets described above, and sends counts only. The digest does not run a model or reimport spreadsheets.
+
+For interactive reasoning, open [Orbit_Colab.ipynb](https://colab.research.google.com/github/Sathyamoorthy143/cloudflare-os/blob/main/free-edition/notebooks/Orbit_Colab.ipynb) and run cells 1 and 2. The notebook uses Ollama's local OpenAI-compatible chat API and selects one model based on GPU memory. Use auto for a standard runtime. Resource availability varies.
+
+In AI assistant, create a conversation, check **Use Google Colab**, type the question and select **Get code**. Paste the code into cell 3's hidden prompt. Review the proposed response and type SEND. Select **Check reply** in Orbit. If you navigated away, reopen the chat. A code allows reading one question and returning one answer within 20 minutes. A newer message invalidates it. Keep it private. No chat history, notes, documents or MCP credentials are transferred automatically. A returned answer becomes part of chat history just like other replies.
+
+This interactive option does not consume a Workers AI attempt. It never exposes the notebook as a public service. Leave the checkbox clear for regular Workers AI chat and in-app document retrieval.
