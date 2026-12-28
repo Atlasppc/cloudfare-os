@@ -3,14 +3,18 @@
 
 [Original Cloudflare OS](https://github.com/cloudflare/cloudflare-os) uses Dynamic Workers to execute AI-generated gadgets in isolated sandboxes. Its backend has a `worker_loaders` binding, which requires Workers Paid. This independent edition is outside the upstream monorepo's packages/* build/release pipeline. The original source is preserved, but the free edition never loads or executes arbitrary generated programs.
 
+## Workspace Plus v2
+
+Read the [v2 feature, migration, integration and backup guide](V2_GUIDE.md) before deployment. **Apply migration 0003 before deploying v2** to the existing D1 database. Browser-side file import (TXT/CSV/XLSX/text-PDF), lexical document retrieval, model selection, daily automation and backups are included; Google Drive/Telegram/MCP are optional and need separate owner configuration. This is a bounded implementation and not a full upstream OS port.
+
 ## What works in the Free Edition
 
 | Area | Implementation |
 |---|---|
 | Hosting | Normal Workers + Static Assets, HTTPS via workers.dev |
 | Authentication | Private single-user access token; signed HttpOnly session; origin validation |
-| Database | One D1 database, prepared SQL, two migrations |
-| AI assistant | Persistent conversations; fixed free-eligible Workers AI model; optional saved-note context |
+| Database | One D1 database, prepared SQL, three migrations |
+| AI assistant | Persistent conversations; allowlisted free-eligible Workers AI models; optional saved-note context |
 | Knowledge | Notes, text search, edit, delete, bounded lexical retrieval |
 | Tasks | Create, complete, delete, due dates |
 | Gadgets | Editable tables, checklists, mind maps, KPI dashboards and documents |
@@ -19,14 +23,14 @@
 | UI | Responsive desktop/mobile shell, usage meter, note and gadget editors |
 | Tests | Node SQLite-backed request tests; optional Playwright browser test with mock bindings |
 
-**Not included:** unrestricted original Gadgets/Blueprints runtime, autonomous external tools, third-party Gatekeepers/OAuth plugins, MCP servers, multi-user sharing, live web research, full NotebookLM-style ingestion/RAG, and original OS scheduling. These need separate investigation or a paid dependency. A local document stores plain text; a data table does not execute formulas. AI suggestions are not factual data sources.
+**Not included:** unrestricted original Gadgets/Blueprints runtime, autonomous external tools, third-party Gatekeepers/OAuth plugins, arbitrary MCP tool execution, multi-user sharing, live web research, semantic vector RAG, and original OS scheduling. These need separate investigation or a paid dependency. A local document stores plain text; a data table does not execute formulas. AI suggestions are not factual data sources.
 
 ## Cost and limits (read before deploying)
 As of December 2026 the free plan includes ordinary Workers, D1 and an eligible Workers AI allowance. Workers Free currently allows 100,000 requests/day and 10 ms CPU per invocation. D1 Free includes 5 GB total storage, 5M rows read/day and 100K rows written/day. Workers AI has 10,000 neurons/day included for eligible models, account-wide. The application independently caps AI attempts to 5/day (configurable 1–10), chat output to 512 completion tokens and gadget output to 768 completion tokens. These are conservative controls, **not a neuron budget or a hard billing firewall on a paid account**. Other apps share the account's allowances.
 
 Use a Cloudflare account on **Workers Free** and leave it on Free. Do not activate paid Workers, credits, paid models, R2, paid add-ons or the official OS installer. If a free limit is exhausted, requests may fail until reset. The app never automatically upgrades or falls back to a paid provider. Do not expect any external free-tier plan to remain unchanged forever.
 
-The only runtime bindings in the tracked `wrangler.jsonc` are ASSETS, DB and AI. No Dynamic Workers, Containers, R2, KV or paid API credentials. The fixed model is `@cf/zai-org/glm-4.7-flash`, free-eligible when verified; model availability and limits can change. If it fails, check model availability and free allocation; do not upgrade just to get past an error.
+The only runtime bindings in the tracked `wrangler.jsonc` are ASSETS, DB and AI, with one daily Cron Trigger. No Dynamic Workers, Containers, R2, KV or paid API credentials. The default model is `@cf/zai-org/glm-4.7-flash`, free-eligible when verified; model availability and limits can change. If it fails, check model availability and free allocation; do not upgrade just to get past an error.
 
 ## Recommended: GitHub Actions deployment
 
@@ -86,7 +90,7 @@ pnpm run deploy
 pnpm run db:remote
 ```
 
-The tracked configuration intentionally omits D1's account-specific database ID. Current Wrangler can auto-provision D1 on deploy; it may write the resolved ID into your local config. Verify the Worker and D1 database names and account before confirming any prompts. The migration command applies both `0001_init.sql` and `0002_gadgets.sql`; schema is not automatically created per request.
+The tracked configuration intentionally omits D1's account-specific database ID. Current Wrangler can auto-provision D1 on deploy; it may write the resolved ID into your local config. Verify the Worker and D1 database names and account before confirming any prompts. The migration command applies `0001_init.sql`, `0002_gadgets.sql` and `0003_workspace_plus.sql`; schema is not automatically created per request.
 
 If the second command cannot resolve the database ID, copy the created database UUID from the D1 dashboard and follow the explicit-ID alternative below.
 
@@ -112,7 +116,7 @@ pnpm run db:remote:manual
 pnpm run deploy:manual
 pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.json
 ```
-The config helper creates local, gitignored `wrangler.json` from the example. It refuses invalid UUIDs or overwrite. Use actual names if changed. Do not accidentally deploy a separate Worker/database.
+The config helper creates local, gitignored `wrangler.json` from the example. It refuses invalid UUIDs or overwrite. The deployment also builds the pinned PDF.js browser assets. Use actual names if changed. Do not accidentally deploy a separate Worker/database.
 
 ## Optional alternative: Cloudflare Builds (do not combine with GitHub Actions)
 You can connect your GitHub fork through **Workers & Pages → Create application → Import a repository** (wording may vary). Use:
@@ -129,7 +133,7 @@ Check that the account is Workers Free and inspect the provisioning screen; stop
 ### Fully hosted, 24/7 access (no keep-alive)
 A deployed Worker is available on demand at its HTTPS `workers.dev` address; no process on your laptop or server is required and no external ping service is necessary. This is not an always-running background process. Availability is subject to Cloudflare service health and the shared free allowances. If AI usage reaches its limit, wait for the daily reset rather than upgrading. Do not choose a paid plan to increase runtime limits.
 
-The dashboard-only setup can use the D1 console: after deployment, open the dedicated database identified in the Worker's Bindings tab and execute [0001_init.sql](migrations/0001_init.sql) followed by [0002_gadgets.sql](migrations/0002_gadgets.sql). This initializes a new empty database, not a restore. The SQL is idempotent, but manual execution does not register migration history; use Wrangler migrations for future managed changes. Set `WORKSPACE_TOKEN` from a secure password generator as a Worker **secret** in Settings > Variables and Secrets (43–128 random URL-safe characters using only letters, digits, underscores and hyphens); never place it in source code or build variables. In an existing Worker, verify its name matches the tracked config before enabling builds. A repository connection alone does not initialize data or authenticate users.
+The dashboard-only setup can use the D1 console: after deployment, open the dedicated database identified in the Worker's Bindings tab and execute [0001_init.sql](migrations/0001_init.sql) followed by [0002_gadgets.sql](migrations/0002_gadgets.sql) and [0003_workspace_plus.sql](migrations/0003_workspace_plus.sql). This initializes a new empty database, not a restore. The SQL is idempotent, but manual execution does not register migration history; use Wrangler migrations for future managed changes. Set `WORKSPACE_TOKEN` from a secure password generator as a Worker **secret** in Settings > Variables and Secrets (43–128 random URL-safe characters using only letters, digits, underscores and hyphens); never place it in source code or build variables. In an existing Worker, verify its name matches the tracked config before enabling builds. A repository connection alone does not initialize data or authenticate users.
 
 The dedicated GitHub Actions deployment workflow replaces manual deployment for this fork. The separate GitHub checks workflow tests code only. The original root project is still the upstream paid-dependency configuration; **never choose the root in Cloudflare Builds for Orbit**.
 
@@ -158,7 +162,7 @@ The first command runs real SQLite migrations against a D1-compatible test adapt
 GitHub Actions free-edition checks (if enabled for your fork) run contract and browser tests; they only use local mocks, not cloud resources. The existing upstream CI is separate. Test results and blockers are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Update and cleanup
-Push reviewed Free Edition updates to main; GitHub Actions tests and deploys them to the existing Worker. Review schema changes independently, and apply any required database migrations safely before deploying code that depends on them. Keep D1 backups before schema changes. There is no automatic import or restore in v1.1. For a complete app removal, back up data first, delete only the free-edition Worker and its dedicated D1 database, not upstream or unrelated resources.
+Push reviewed Free Edition updates to main; GitHub Actions tests and deploys them to the existing Worker. Review schema changes independently, and apply any required database migrations safely before deploying code that depends on them. Keep D1 backups before schema changes. v2 includes browser-side file import, full JSON backup and non-destructive merge restore. For a complete app removal, back up data first, delete only the free-edition Worker and its dedicated D1 database, not upstream or unrelated resources.
 
 ## Official documentation
 - Dynamic Workers (paid): https://developers.cloudflare.com/dynamic-workers/pricing/

@@ -1,0 +1,51 @@
+# Orbit Workspace Plus (v2): Cloudflare Free
+
+The existing fork, Worker, D1 database, workspace token and GitHub Actions deployment remain in place. The original upstream Cloudflare OS is not modified. This is a bounded personal application, not the upstream paid Dynamic Workers runtime.
+
+## Deploy safely
+
+1. Keep Workers Free. Back up the database or record its Time Travel bookmark before changing the schema.
+2. On the existing `orbit-workspace-free` D1 database, apply `0003_workspace_plus.sql` **before** the v2 Worker deployment. It adds documents, chunks, settings and daily automation history without altering original tables. It is idempotent. Existing manually initialized databases should use the D1 SQL console; do not create a second database. The deployment credential is still scoped only to the Worker. Future migration history should be reviewed manually.
+3. Use GitHub Actions on main. The workflow tests the code, assembles pinned self-hosted PDF.js assets, deploys to the existing Worker and verifies the anonymous API. No new paid service is provisioned.
+4. Sign in using the existing `WORKSPACE_TOKEN` secret. Keep it private. Confirm the Documents, Analytics, Automation and Backup & integrations tabs.
+
+## Features and limits
+
+- **Documents:** parse TXT, Markdown, JSON, CSV, TSV, XLSX and text-based PDF in the browser. Limit: 8 MB input, 60,000 extracted characters, 100 documents, 60 bounded chunks per document. XLSX reads up to 20 compatible worksheets and a combined 5,000 nonempty rows, up to 60 columns; cached values only, no formulas/macros, no legacy XLS, numeric date serials remain numeric. PDF reads up to 100 pages with selectable text; no OCR. Split larger files. The file itself is not stored, only extracted text. Review preview before saving.
+- **Retrieval-augmented chat:** the document search endpoint ranks up to five matched lexical terms via bound SQL, with bounded excerpts and named chunk references. Opt in to document retrieval in AI chat. This is lexical RAG, not semantic embeddings, vector search or NotebookLM.
+- **AI model selection:** GLM 4.7 Flash and Gemma 4 are allowlisted, subject to availability. The shared five-attempt daily app cap is unchanged. No automatic paid fallback, no automatic retries, no actual neuron meter. See Cloudflare account-level usage; the Free plan can refuse requests after limits.
+- **Analytics:** import a worksheet or CSV, select planned and actual numeric columns, calculate totals, gap and achievement. First nonempty row is the header; invalid/blank pairs are skipped and counted. Exclude subtotal/total rows before import if they would double-count. Save a KPI gadget. Spreadsheet parsing does not calculate formulas.
+- **Automation:** one scheduled daily digest at 09:00 IST (03:30 UTC), with manual Run now, one record per Indian calendar date, 90 days of history, no retries. Only aggregate open and due counts are calculated. Disable using the UI. One Cron Trigger counts against the account's Free limit of five.
+- **Telegram:** optional, disabled by default. No Telegram data leaves the app before credentials are configured and the owner opts into delivery. Only counts and date are sent; no titles or document text.
+- **Backup:** manual full JSON download includes v1 records plus ready document chunks. Opt-in browser setting downloads a copy on the first workspace login/open each UTC day, when browser is available. This is not an unattended cloud/off-site backup service. D1 Free also has seven-day Time Travel recovery. Keep exported files safely on independent storage.
+- **Restore:** merge version 2 or 3 backup JSON, skip existing IDs, report failures; no destructive replacement or AI usage resets. Message IDs are preserved where no conflict exists; records that conflict are skipped. Do not import untrusted backups. Backup does not include secrets or automation preferences.
+- **MCP:** optional stateless Streamable HTTP route `/mcp`; Bearer auth uses a separate secret; read-only tools list open tasks, note titles and matching document snippets. No client writes, arbitrary tool execution, free AI inference or OAuth server implementation. Clients must support a manually supplied Authorization header and JSON-only HTTP responses, not SSE-only/OAuth-only clients.
+
+## Google Drive (optional, user-provided configuration)
+
+This uses Google Picker with the limited `drive.file` scope. No Google service account keys or refresh tokens are stored in D1 or on GitHub. Only a selected file is downloaded by the browser, then extracted and previewed before saving. Google Docs export as text; Sheets export as XLSX; other supported uploaded files download as-is.
+
+1. Create/select a Google Cloud project and enable Google Drive API and Google Picker API. Do not enable billing or add paid services just for this feature.
+2. Configure OAuth consent. For personal testing add your own account as a test user if required.
+3. Create an OAuth web client with the exact Worker URL in Authorized JavaScript origins, e.g. `https://orbit-workspace-free.sk143sathyabusiness.workers.dev`.
+4. Create an API key restricted to that HTTPS site and the Google Picker API. Record the Cloud project number.
+5. In Documents, expand Google Drive. Enter the public OAuth client ID, restricted API key and numeric project number. Load Picker, choose one file, consent, review the preview and save. Credentials are not persisted by Orbit; tokens live only in memory during selection and download.
+
+Official setup: https://developers.google.com/workspace/drive/picker/guides/web-picker and https://developers.google.com/identity/oauth2/web/guides/use-token-model. The external Google integration must be verified using your configured project and account; testing/consent restrictions can affect access. The user is responsible for provider terms and quotas.
+
+## Telegram and MCP (optional secrets)
+
+Cloudflare Worker Settings → Runtime variables and secrets → Add variable (Secret):
+- `TELEGRAM_BOT_TOKEN`: token from your own Telegram bot.
+- `TELEGRAM_CHAT_ID`: approved destination numeric chat ID. Start the bot from that chat first. Enable delivery in Automation and Run now if no digest has already run for the day. If the day's digest ran while disabled, wait until tomorrow; the system will not duplicate it.
+- `MCP_TOKEN`: distinct 43–128 character URL-safe cryptographically random token. Do not reuse your master workspace login or deployment API token.
+
+For MCP, configure your compatible client to connect to `https://orbit-workspace-free.sk143sathyabusiness.workers.dev/mcp` with HTTP Authorization header `Bearer YOUR_MCP_TOKEN`. The endpoint returns only JSON-RPC JSON, supports initialize, ping, tools/list, tools/call, and 202 for notifications. A browser Origin must be the Worker origin. The token is a sensitive read-access credential; revoke/rotate it to disconnect clients. No tool writes or sends messages.
+
+## Security and operational checks
+
+Keep the account on Workers Free; ordinary Workers, D1, static assets, Workers AI and one Cron Trigger only. No R2, Dynamic Workers, Durable Objects, Containers, Vectorize, paid AI Gateway or external paid APIs. Google and Telegram are optional third-party integrations; no claim that their terms will remain free forever. Workspace authentication and encrypted secrets remain. No scripts or imported formulas execute. Imported documents are untrusted reference data; AI answers are not guaranteed accurate. Use data you are authorized to store and share.
+
+Daily Workers/D1/AI limits are account-wide; the app's attempt cap is supplementary. If limits are reached, wait for reset; never upgrade automatically. Workers Free CPU is tight, so operating on bounded data and parsing in the browser is deliberate. Large backups or slow upstream services may fail; export smaller sets or retry after the limit resets.
+
+Tests: `pnpm test` (SQLite-backed contract and import tests); `pnpm run test:browser` (bundles PDF.js and runs actual Chromium with mock D1/AI, including local CSV, XLSX and PDF fixtures). Live authenticated database, external credentials and inference must be verified separately with the owner after deploy.

@@ -5,6 +5,10 @@ This fork contains two deliberately separate projects:
 - **[Orbit Workspace (Free Edition)](free-edition/README.md)** — a reduced-scope AI workspace for Workers Free, D1 Free and eligible Workers AI models. No VPS, local hosting, Dynamic Workers, Containers or external paid AI API is required.
 - **Upstream Cloudflare OS** — preserved below and in the original packages. Its dynamic code sandbox relies on paid Dynamic Workers. Do not deploy the upstream root when the goal is zero subscription.
 
+## Workspace Plus v2
+
+The Free Edition adds browser-side TXT/CSV/XLSX/text-PDF import, D1-based lexical retrieval for AI chat, model selection, deterministic plan-versus-actual analytics, daily task automation, full JSON backup and non-destructive restore. Optional Google Picker, Telegram and read-only MCP integrations require your own configuration. See the [v2 setup, migration and limits guide](free-edition/V2_GUIDE.md). Apply additive migration 0003 to the existing D1 database before deploying v2. No paid resource or new repository is required.
+
 ## Deploy the Free Edition with GitHub Actions
 
 Keep this original fork, `Sathyamoorthy143/cloudflare-os`, on `main`. The [Cloudflare Free deployment workflow](.github/workflows/free-edition-deploy.yml) builds only `free-edition/`, runs the contract tests, deploys to the existing Worker using Wrangler and checks the public frontend and protected API. It runs on changes to the Free Edition and by manual dispatch.

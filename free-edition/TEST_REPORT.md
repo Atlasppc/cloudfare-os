@@ -17,3 +17,6 @@ Local verification (Node 24, 28 December 2026):
 ## Cloudflare setup (28 December 2026)
 - The dedicated Worker and D1 database were provisioned on the owner's verified Workers Free account. Both migrations were executed in the D1 console; six application tables were verified. Manual SQL initialization does not track migration filenames.
 - An account-owned Individual Workers Editor API token was scoped to the dedicated Worker and stored as an encrypted GitHub Actions repository secret. The account and existing D1 IDs are repository variables. The workflow checks the live public frontend and anonymous API response after deployment; authenticated data and live Workers AI still require the private workspace login secret.
+
+## Workspace Plus v2 verification
+- Local automated API, SQLite, parser and security regression suite: 21/21 passed. Tests cover private documents and retrieval, allowlisted models, daily automation deduplication, safe restore and separately authenticated read-only MCP. Browser smoke now covers CSV, XLSX and text PDF import, analytics, automation and backup. GitHub Actions browser and production deployment results must be confirmed separately. External credentials and live model inference remain owner-dependent.

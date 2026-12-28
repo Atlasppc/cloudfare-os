@@ -6,7 +6,7 @@ test('deploy config includes only ordinary free-plan bindings',()=>{
   const c=JSON.parse(read('wrangler.jsonc'));
   assert.equal(c.main,'src/worker.mjs');
   assert.equal(c.assets.binding,'ASSETS');
-  assert.deepEqual(c.assets.run_worker_first,['/api','/api/*']);
+  assert.deepEqual(c.assets.run_worker_first,['/api','/api/*','/mcp']);
   assert.equal(c.d1_databases.length,1);assert.equal(c.d1_databases[0].binding,'DB');
   assert.equal(c.ai.binding,'AI');
   for(const k of ['worker_loaders','durable_objects','containers','r2_buckets','kv_namespaces','services','queues'])assert.equal(k in c,false,k);

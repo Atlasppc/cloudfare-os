@@ -9,7 +9,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/api",
-      "/api/*"
+      "/api/*",
+      "/mcp"
     ]
   },
   "d1_databases": [
@@ -27,5 +28,10 @@
   },
   "observability": {
     "enabled": false
+  },
+  "triggers": {
+    "crons": [
+      "30 3 * * *"
+    ]
   }
 }

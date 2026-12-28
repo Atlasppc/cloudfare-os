@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import worker,{findNotes} from '../src/worker.mjs';
 
 class D1 {
-  constructor(){this.raw=new DatabaseSync(':memory:');this.raw.exec('PRAGMA foreign_keys=ON');this.raw.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));this.raw.exec(readFileSync(new URL('../migrations/0002_gadgets.sql',import.meta.url),'utf8'));}
+  constructor(){this.raw=new DatabaseSync(':memory:');this.raw.exec('PRAGMA foreign_keys=ON');this.raw.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));this.raw.exec(readFileSync(new URL('../migrations/0002_gadgets.sql',import.meta.url),'utf8'));this.raw.exec(readFileSync(new URL('../migrations/0003_workspace_plus.sql',import.meta.url),'utf8'));}
   prepare(sql){const raw=this.raw; const make=(args=[])=>({bind(...a){return make(a);},async first(){return raw.prepare(sql).get(...args)??null;},async all(){return {results:raw.prepare(sql).all(...args)};},async run(){return raw.prepare(sql).run(...args);}});return make();}
   async batch(stmts){this.raw.exec('BEGIN');try{const result=[];for(const x of stmts)result.push(await x.run());this.raw.exec('COMMIT');return result;}catch(e){this.raw.exec('ROLLBACK');throw e;}}
 }
@@ -143,4 +143,52 @@ test('invalid AI gadget output consumes a quota attempt without creating a gadge
   assert.equal((await f.req('/api/gadgets/generate','POST',{kind:'document',title:'Unsafe',prompt:'Test'})).status,422);
   assert.equal((await f.req('/api/state')).data.gadgets.length,0);
   assert.equal((await f.req('/api/session')).data.usage.used,1);
+});
+
+test('document lifecycle, retrieval, protected routes and model allowlist',async()=>{
+  const f=fixture('3');assert.equal((await f.req('/api/plus')).status,401);await f.login();
+  const d=(await f.req('/api/documents','POST',{title:'Factory SOP',kind:'pdf'})).data.id;
+  assert.equal((await f.req('/api/documents/'+d+'/chunks','POST',{start:1,chunks:['oops']})).status,409);
+  assert.equal((await f.req('/api/documents/'+d+'/chunks','POST',{start:0,chunks:['Cutting baseline 500 units.','Packing quality and shipment.']})).status,200);
+  assert.equal((await f.req('/api/documents/search','POST',{q:'cutting'})).data.results.length,0);
+  assert.equal((await f.req('/api/documents/'+d+'/finish','POST',{})).status,200);
+  assert.equal((await f.req('/api/documents/'+d+'/chunks','POST',{start:2,chunks:['tamper']})).status,409);
+  assert.equal((await f.req('/api/documents/search','POST',{q:'cutting'})).data.results[0].title,'Factory SOP');
+  const c=(await f.req('/api/chats','POST',{title:'Retrieval'})).data.id;
+  assert.equal((await f.req('/api/chats/'+c+'/send','POST',{prompt:'Cutting?',model:'paid-provider'})).status,400);
+  const r=await f.req('/api/chats/'+c+'/send','POST',{prompt:'Cutting?',useDocuments:true,model:'@cf/google/gemma-4-26b-a4b-it'});
+  assert.equal(r.status,200);assert.equal(r.data.sources[0].kind,'document');assert.match(f.env.AI.calls[0].input.messages[0].content,/500 units/);
+  assert.equal(f.env.AI.calls[0].model,'@cf/google/gemma-4-26b-a4b-it');
+  assert.equal((await f.req('/api/documents/'+d,'DELETE',{})).status,200);
+  assert.equal((await f.req('/api/documents/search','POST',{q:'cutting'})).data.results.length,0);
+});
+
+test('automation counts, daily idempotence and Telegram opt-in',async()=>{
+  const f=fixture();await f.login();await f.req('/api/tasks','POST',{title:'Due test',due:'2020-01-01'});
+  assert.equal((await f.req('/api/automation','PATCH',{enabled:true,telegram:true})).status,409);
+  const r=await f.req('/api/automation/run','POST',{});assert.equal(r.data.status,'recorded');assert.equal(r.data.due_count,1);
+  assert.equal((await f.req('/api/automation/run','POST',{})).data.status,'already recorded');
+  assert.equal((await f.req('/api/plus')).data.automation.runs.length,1);
+  await f.req('/api/automation','PATCH',{enabled:false,telegram:false});assert.equal((await f.req('/api/automation/run','POST',{})).data.status,'disabled');
+});
+
+test('restore merge skips existing IDs, validates payload and does not reset usage',async()=>{
+  const f=fixture();await f.login();const id=crypto.randomUUID();
+  assert.equal((await f.req('/api/restore/item','POST',{table:'notes',record:{id,title:'Restored note',body:'test'}})).status,200);
+  assert.equal((await f.req('/api/restore/item','POST',{table:'notes',record:{id,title:'Overwrite',body:'bad'}})).data.skipped,true);
+  assert.equal((await f.req('/api/state')).data.notes[0].title,'Restored note');
+  assert.equal((await f.req('/api/restore/item','POST',{table:'ai_usage',record:{id}})).status,400);
+});
+
+test('MCP requires separate bearer, rejects foreign Origin, offers read-only tools',async()=>{
+  const f=fixture();const payload={jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25'}};
+  assert.equal((await f.req('/mcp','POST',payload,{origin:false})).status,503);
+  f.env.MCP_TOKEN='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq';
+  assert.equal((await f.req('/mcp','POST',payload,{origin:false})).status,401);
+  const opts={origin:false,headers:{authorization:'Bearer '+f.env.MCP_TOKEN}};
+  assert.equal((await f.req('/mcp','POST',payload,opts)).data.result.serverInfo.name,'orbit-workspace');
+  assert.equal((await f.req('/mcp','POST',payload,{...opts,origin:'https://evil.test'})).status,403);
+  const tools=(await f.req('/mcp','POST',{jsonrpc:'2.0',id:2,method:'tools/list'},opts)).data.result.tools;
+  assert.ok(tools.every(t=>t.annotations.readOnlyHint));
+  assert.equal((await f.req('/mcp','POST',{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'delete_tasks'}},opts)).data.error.code,-32602);
 });

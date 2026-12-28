@@ -6,14 +6,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.mjs';
+import {sampleXlsx,samplePDF} from './fixtures.mjs';
 const require=createRequire(import.meta.url),{chromium}=require('playwright');
 const db=new DatabaseSync(':memory:');
-db.exec('PRAGMA foreign_keys=ON');db.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../migrations/0002_gadgets.sql',import.meta.url),'utf8'));
+db.exec('PRAGMA foreign_keys=ON');db.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../migrations/0002_gadgets.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../migrations/0003_workspace_plus.sql',import.meta.url),'utf8'));
 function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)??null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}}
 const env={WORKSPACE_TOKEN:'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',DAILY_AI_CALLS:'5',
   DB:{prepare:prepared,async batch(stmts){db.exec('BEGIN');try{for(const s of stmts)await s.run();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}},
   AI:{async run(){return {choices:[{message:{content:'Your sample project plan: define goals, assign actions, review results.'}}]};}},
-  ASSETS:{async fetch(req){const file=({'/':'index.html','/index.html':'index.html','/app.js':'app.js','/gadgets.js':'gadgets.js','/style.css':'style.css'})[new URL(req.url).pathname];if(!file)return new Response('Not found',{status:404});const type=file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html';return new Response(readFileSync(new URL('../public/'+file,import.meta.url)),{headers:{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"}});}}
+  ASSETS:{async fetch(req){const path=new URL(req.url).pathname;const file=path==='/'?'index.html':path.slice(1);if(!/^(?:[a-z-]+\.(?:js|html|css)|vendor\/pdf\/[a-zA-Z0-9_./-]+)$/.test(file)||file.includes('..'))return new Response('Not found',{status:404});let data;try{data=readFileSync(new URL('../public/'+file,import.meta.url));}catch{return new Response('Not found',{status:404});}const type=/\.m?js$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'"}});}}
 };
 let server;
 try{
@@ -58,6 +59,22 @@ try{
     await page.locator('#send').click();
     await page.getByText('Your sample project plan:',{exact:false}).waitFor();
     await page.getByText('Notes used: Sewing reference',{exact:true}).waitFor();
+    await page.locator('button[data-view="documents"]').click();
+    await page.locator('#document-file').setInputFiles({name:'Production.csv',mimeType:'text/csv',buffer:Buffer.from('Product,Plan,Actual\nA,100,75\nB,200,180')});
+    await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('Sheet: Production.csv',{exact:false}).waitFor();
+    await page.locator('#doc-save').click();await page.locator('#documents-list').getByText('Production.csv',{exact:false}).waitFor();
+    await page.locator('#doc-search').fill('Product');await page.locator('#doc-search-form button').click();await page.locator('#doc-results').getByText('Production.csv',{exact:false}).waitFor();
+    await page.locator('button[data-view="dashboard"]').click();
+    await page.locator('#dashboard-plan').selectOption('1');await page.locator('#dashboard-actual').selectOption('2');await page.locator('#dashboard-calculate').click();
+    assert.equal(await page.locator('#dash-gap').textContent(),'45');
+    await page.locator('#dashboard-save').click();await page.getByText('Saved KPI gadget.',{exact:false}).waitFor();
+    await page.locator('button[data-view="documents"]').click();
+    await page.locator('#document-file').setInputFiles({name:'Workbook.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:sampleXlsx()});
+    await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('600 | 550',{exact:false}).waitFor();
+    await page.locator('#document-file').setInputFiles({name:'Reference.pdf',mimeType:'application/pdf',buffer:samplePDF()});
+    await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('Orbit PDF test',{exact:false}).waitFor();
+    await page.locator('button[data-view="automation"]').click();await page.locator('#automation-run').click();await page.locator('#auto-history').getByText('recorded',{exact:true}).waitFor();
+    await page.locator('button[data-view="settings"]').click();const download=page.waitForEvent('download');await page.locator('#backup-run').click();const file=await download;assert.match(file.suggestedFilename(),/orbit-backup/);
     await page.locator('button[data-view="home"]').click();
     await page.waitForFunction(()=>document.querySelector('#usage-count').textContent==='1/5');
     assert.equal(await page.locator('#note-count').textContent(),'1');
