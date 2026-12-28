@@ -2,32 +2,28 @@
 
 This fork contains two deliberately separate projects:
 
-- **[Orbit Workspace (Free Edition)](free-edition/README.md)** — a reduced-scope AI workspace designed for Cloudflare Workers Free, D1 Free and eligible Workers AI models. No VPS, local hosting, Dynamic Workers, Containers or external paid AI API is required.
-- **Upstream Cloudflare OS** — preserved below and in the original packages. Its dynamic code sandbox relies on the paid Dynamic Workers `worker_loaders` binding. Do not deploy the upstream root if your goal is zero subscription.
+- **[Orbit Workspace (Free Edition)](free-edition/README.md)** — a reduced-scope AI workspace for Workers Free, D1 Free and eligible Workers AI models. No VPS, local hosting, Dynamic Workers, Containers or external paid AI API is required.
+- **Upstream Cloudflare OS** — preserved below and in the original packages. Its dynamic code sandbox relies on paid Dynamic Workers. Do not deploy the upstream root when the goal is zero subscription.
 
-## Deploy the Free Edition to Cloudflare
+## Deploy the Free Edition with GitHub Actions
 
-Use **only** the `free-edition/` directory. Verify your account is on **Workers Free**; never accept an upgrade or enable paid AI credits. Free-tier quotas and model availability apply, and future terms are not guaranteed forever.
+Keep this original fork, `Sathyamoorthy143/cloudflare-os`, on `main`. The [Cloudflare Free deployment workflow](.github/workflows/free-edition-deploy.yml) builds only `free-edition/`, runs the contract tests, deploys to the existing Worker using Wrangler and checks the public frontend and protected API. It runs on changes to the Free Edition and by manual dispatch.
 
-```powershell
-git clone https://github.com/Sathyamoorthy143/cloudflare-os.git
-cd cloudflare-os\free-edition
-pnpm install --no-frozen-lockfile
-pnpm test
-pnpm exec wrangler login
-pnpm run deploy
-pnpm run db:remote
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
-pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.jsonc
-```
+- Worker: `orbit-workspace-free` — [open the workspace](https://orbit-workspace-free.sk143sathyabusiness.workers.dev)
+- Database: `orbit-workspace-free` (D1; separately initialized with the two schema migrations)
+- Account: Workers Free; do not upgrade or enable paid credits.
+- GitHub repository settings: **Settings → Secrets and variables → Actions**. Deployment uses the secret `CLOUDFLARE_API_TOKEN` and variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_ID`.
+- GitHub [Actions → Deploy Free Edition to Cloudflare](https://github.com/Sathyamoorthy143/cloudflare-os/actions/workflows/free-edition-deploy.yml) → **Run workflow** on `main` to retry.
 
-Save the randomly generated workspace token privately and paste it only in the secret prompt. Open the HTTPS `workers.dev` URL shown by deployment. The tracked D1 binding uses Wrangler's automatic provisioning; there is also an [explicit database-ID deployment path](free-edition/README.md#explicit-id-deployment-alternative). For GitHub-based Workers Builds, configure the repository root directory as **free-edition**, the Worker name as **orbit-workspace-free**, and the deploy command as **pnpm run deploy**. Set build variables `SKIP_DEPENDENCY_INSTALL=1` and `NODE_VERSION=24.19.0`, with build command `pnpm install --no-frozen-lockfile && pnpm test`. Apply database migrations and set the secret after first deploy.
+After the deployment succeeds, set `WORKSPACE_TOKEN` as a **secret on the Cloudflare Worker** (not a GitHub variable). Generate/store it privately using a password manager or a cryptographically secure generator. The API fails closed until the token is set.
+
+See the [GitHub Actions setup and verification guide](free-edition/README.md#recommended-github-actions-deployment) for permissions, schema setup, private login, troubleshooting and manual recovery. Do not also enable Cloudflare Builds for the same Worker. No laptop or external ping service needs to remain running; service availability is subject to Cloudflare's shared free quotas and terms, which may change.
 
 ## What is included
 
-AI chats, searchable knowledge notes, tasks, overview, editable tables, checklists, mind maps, KPI dashboards, plain-text documents, safe AI-generated structured gadgets, and JSON exports. AI generation is limited to validated predefined data shapes, not executed code. Authentication is single-user, and there is a supplementary daily AI attempt cap. This is **not a complete port** of the original OS: arbitrary gadgets, Gatekeepers, multi-user collaboration and autonomous external integrations are intentionally not implemented. No actual paid-plan upgrade or cloud deployment is performed by this commit.
+AI chats, searchable notes, tasks, overview, editable tables, checklists, mind maps, KPI dashboards, plain-text documents, safe AI-generated structured gadgets, and JSON exports. AI generation is limited to validated predefined data shapes, not executed code. Authentication is single-user, with a supplementary daily AI attempt cap. This is **not a complete port** of the original OS: arbitrary gadgets, Gatekeepers, multi-user collaboration and autonomous external integrations are not implemented.
 
-See [the Free Edition installation guide](free-edition/README.md) and [verification report](free-edition/TEST_REPORT.md). The original upstream README follows for reference; its deployment flow is separate from the free edition.
+See [the Free Edition documentation](free-edition/README.md) and [verification report](free-edition/TEST_REPORT.md). The original upstream README follows for reference; its deployment flow is separate.
 
 ---
 
