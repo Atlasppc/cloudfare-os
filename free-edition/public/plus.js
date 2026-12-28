@@ -1,4 +1,4 @@
-import {parseFile,splitDocument,summarizeColumns} from '/imports.js';
+import {documentParts,parseFile,splitDocument,summarizeColumns} from '/imports.js';
 import {prepareDrive,chooseDrive,resetDrive} from '/drive.js';
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
@@ -42,7 +42,7 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     }catch(err){notice(err.message,true);}
     finally{buttons.forEach(id=>$(id).disabled=false);}
   };
-  const setBusy=v=>{busy=v;for(const id of ['doc-parse','doc-save','restore-run','backup-run','automation-run','dashboard-save','drive-choose'])$(id).disabled=v;};
+  const setBusy=v=>{busy=v;for(const id of ['doc-parse','doc-save','apply-range','workbook-sheet','first-row','last-row','document-file','restore-run','backup-run','automation-run','dashboard-save','drive-choose'])$(id).disabled=v;};
   const guarded=fn=>async()=>{if(busy)return;setBusy(true);try{await fn();}catch(e){notice(e.message,true);}finally{setBusy(false);}};
   const download=(data,name)=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   function showDocs(){
@@ -73,9 +73,45 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     if(plus.models.some(m=>m.id===value))select.value=value;
     showDocs();renderAutomation();
   }
+  let workbook=null,driveSource=false;
+  function clearPreview(){
+    parsed=null;
+    $('import-preview-wrap').classList.add('hidden');
+    $('dashboard-data').classList.add('hidden');
+    $('parse-feedback').textContent=$('import-status').textContent=$('import-preview').textContent='';
+    $('dashboard-preview').replaceChildren();
+  }
+  function forgetFile(){
+    clearPreview();workbook=null;driveSource=false;
+    $('workbook-controls').classList.add('hidden');$('workbook-sheet').replaceChildren();
+  }
+  function configure(settings){
+    const sel=$('workbook-sheet');sel.replaceChildren();
+    sel.add(new Option('All visible sheets','-1'));
+    settings.tabs.forEach((name,i)=>sel.add(new Option(name,String(i))));
+    sel.value=String(settings.sheet);$('first-row').value=settings.from;$('last-row').value=settings.to;
+    $('workbook-controls').classList.remove('hidden');
+  }
+  async function preview(file,drive=false,range){
+    if(!file)throw Error('Choose a file first.');
+    if(!range)forgetFile();else clearPreview();
+    const epoch=generation;
+    if(/\.xlsx$/i.test(file.name)){workbook=file;driveSource=drive;}
+    $('parse-feedback').textContent='Reading locally…';
+    try{
+      const p=await parseFile(file,range,s=>{if(epoch===generation)configure(s);});
+      if(epoch!==generation)return;
+      if(drive)p.kind='drive';
+      $('parse-feedback').textContent=p.rowsRead?fmt(p.rowsRead)+' rows from '+p.sheets.map(s=>s.name).join(', ')+(p.more?' · Later rows exist. Change the range to include them.':''):'Ready for review.';
+      showParsed(p);
+    }catch(e){if(epoch===generation)$('parse-feedback').textContent=e.message;throw e;}
+  }
+  $('document-file').onchange=forgetFile;
+  for(const id of ['workbook-sheet','first-row','last-row'])$(id).oninput=clearPreview;
+  $('apply-range').onclick=guarded(()=>preview(workbook,driveSource,{sheet:Number($('workbook-sheet').value),from:Number($('first-row').value),to:Number($('last-row').value)}));
   function showParsed(p){
     parsed=p;$('import-title').textContent=p.title;$('import-preview').textContent=p.text.slice(0,3500);
-    $('import-preview-wrap').classList.remove('hidden');$('import-info').textContent=fmt(p.text.length)+' extracted characters'+(p.text.length>60000?' · Split or shorten before saving':'');
+    $('import-preview-wrap').classList.remove('hidden');$('import-info').textContent=fmt(p.text.length)+' extracted characters'+' · '+documentParts(p.text).length+' library part(s) · Preview shows the first 3,500 characters.';
     const sheets=$('dashboard-sheet');sheets.replaceChildren();
     for(let i=0;i<p.sheets.length;i++){const o=el('option','',p.sheets[i].name);o.value=String(i);sheets.append(o);}
     $('dashboard-data').classList.toggle('hidden',!p.sheets.length);if(p.sheets.length)selectSheet();
@@ -93,12 +129,29 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
       await api('/documents/'+start.id+'/finish','POST',{});return true;
     }catch(e){try{await api('/documents/'+start.id,'DELETE',{});}catch{}throw e;}
   }
-  $('doc-parse').addEventListener('click',guarded(async()=>{const f=$('document-file').files[0];showParsed(await parseFile(f));notice('File parsed locally. Review before saving.');}));
-  $('doc-save').addEventListener('click',guarded(async()=>{if(!parsed)throw Error('Choose and parse a file first.');const chunks=splitDocument(parsed.text);await upload(parsed.title,parsed.kind,chunks);await refresh();notice('Document indexed and ready for retrieval.');$('import-status').textContent='Import complete.';}));
+  $('doc-parse').onclick=guarded(()=>preview($('document-file').files[0]));
+  $('doc-save').onclick=guarded(async()=>{
+    if(!parsed)throw Error('Preview the selection first.');
+    const p=parsed,parts=documentParts(p.text),epoch=generation;
+    if(!parts.length)throw Error('No text to save.');
+    if(parts.length-(p.saved||0)>100-(plus?.documents.length||0))throw Error('Not enough library space for '+parts.length+' parts. Choose fewer rows.');
+    if(parts.length>1&&!p.saved&&!confirm('Save this selection as '+parts.length+' numbered documents?'))return;
+    p.saved??=0;
+    try{
+      while(p.saved<parts.length){
+        if(epoch!==generation)return;
+        const suffix=parts.length>1?' · '+(p.saved+1)+' of '+parts.length:'';
+        await upload(p.title.slice(0,120-suffix.length)+suffix,p.kind,splitDocument(parts[p.saved]));
+        p.saved++;
+      }
+    }catch(err){$('import-status').textContent=p.saved+' parts saved. Click Save to resume the remaining parts.';throw err;}
+    if(epoch!==generation)return;
+    await refresh();notice('Document indexed and ready for retrieval.');$('import-status').textContent='Import complete. '+p.saved+' part(s) saved.';
+  });
   $('doc-delete').addEventListener('click',guarded(async()=>{if(!doc||!confirm('Delete this imported document?'))return;await api('/documents/'+doc,'DELETE',{});doc=null;$('doc-delete').classList.add('hidden');$('doc-detail-title').textContent='Select a document';$('doc-content').textContent='';await refresh();notice('Document deleted.');}));
   $('doc-search-form').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/documents/search','POST',{q:$('doc-search').value});const p=$('doc-results');p.replaceChildren();for(const x of r.results){const section=el('article','search-result');section.append(el('strong','',x.title+' · chunk '+(x.position+1)),el('p','',x.body));p.append(section);}if(!r.results.length)empty(p,'No matching excerpts. Try a different keyword.');}catch(e){notice(e.message,true);}});
   $('drive-prepare').addEventListener('click',guarded(async()=>{await prepareDrive();driveReady=true;$('drive-prepare').textContent='Google Picker loaded';$('drive-choose').classList.remove('hidden');notice('Google Picker ready. Choose one file.');}));
-  $('drive-choose').addEventListener('click',()=>{if(busy||!driveReady)return;chooseDrive({clientId:$('drive-client').value.trim(),apiKey:$('drive-key').value.trim(),project:$('drive-project').value.trim()},p=>{showParsed(p);notice('Drive file extracted. Review before saving.');},e=>notice(e,true));});
+  $('drive-choose').addEventListener('click',()=>{if(busy||!driveReady)return;chooseDrive({clientId:$('drive-client').value.trim(),apiKey:$('drive-key').value.trim(),project:$('drive-project').value.trim()},async file=>{if(busy)throw Error('Finish the active import first.');setBusy(true);try{await preview(file,true);}finally{setBusy(false);}},e=>notice(e,true));});
   $('dashboard-sheet').addEventListener('change',selectSheet);
   function calculate(){
     const sheet=parsed?.sheets[Number($('dashboard-sheet').value)];if(!sheet)throw Error('Import a spreadsheet or CSV in Documents first.');
@@ -135,6 +188,6 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     for(const d of data.documents||[]){try{if(d.ready!==1||!Array.isArray(d.chunks)||d.chunks.length>60)throw Error('Invalid document.');const chunks=d.chunks.map(c=>c.body);const ok=await upload(d.title,d.kind,chunks,d.id);ok?done++:skipped++;}catch{failed++;}$('restore-status').textContent=done+' restored / '+skipped+' skipped / '+failed+' failed';}
     await load();await refresh();notice('Restore finished: '+done+' restored, '+skipped+' skipped, '+failed+' failed.',!!failed);
   }));
-  function reset(){clearKey();generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
+  function reset(){forgetFile();clearKey();generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
   return {refresh,onEnter,reset,backup,clearKey};
 }
