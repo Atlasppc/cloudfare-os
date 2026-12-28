@@ -6,3 +6,5 @@ for(const file of ['pdf.mjs','pdf.worker.mjs'])fs.copyFileSync(new URL('build/'+
 for(const dir of ['cmaps','standard_fonts','wasm','iccs'])if(fs.existsSync(new URL(dir+'/',from)))fs.cpSync(new URL(dir+'/',from),new URL(dir+'/',to),{recursive:true});
 if(fs.existsSync(new URL('LICENSE',from)))fs.copyFileSync(new URL('LICENSE',from),new URL('LICENSE',to));
 console.log('Self-hosted PDF parser ready.');
+const {build}=await import('esbuild');
+await build({entryPoints:['scripts/workbook.js'],bundle:true,platform:'browser',outfile:'public/workbook.js',legalComments:'inline'});
