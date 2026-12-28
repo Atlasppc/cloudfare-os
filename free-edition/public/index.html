@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0d2528"><title>Orbit Workspace</title>
+<meta name="theme-color" content="#18192e"><title>Orbit Workspace</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" type="module"></script>
 </head>
 <body>
 <div id="login" class="login hidden">
   <section class="login-panel">
-    <div class="brand"><span class="logo">O</span><span>Orbit<span class="smallbrand">WORKSPACE</span></span></div>
-    <h1>Your private workspace.</h1>
-    <p>Sign in with the access token configured in your Cloudflare Worker.</p>
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span>Orbit<span class="smallbrand">WORKSPACE</span></span></div>
+    <h1>Welcome back</h1>
+    <p>Sign in to your private workspace.</p>
     <form id="login-form">
       <label for="token">Workspace access token</label>
       <input id="token" type="password" required autocomplete="current-password" placeholder="Enter your access token">
@@ -21,18 +21,18 @@
 </div>
 <div id="workspace" class="shell hidden">
   <aside class="sidebar">
-    <div class="brand"><span class="logo">O</span><span>Orbit<span class="smallbrand">WORKSPACE</span></span></div>
-    <div class="nav-label">WORKSPACE</div>
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span>Orbit<span class="smallbrand">WORKSPACE</span></span></div>
+    
     <nav id="navigation">
-      <button data-view="home" class="active"><span class="navicon">▦</span> Overview</button>
-      <button data-view="chat"><span class="navicon">✦</span> AI assistant</button>
-      <button data-view="notes"><span class="navicon">▤</span> Knowledge</button>
-      <button data-view="documents"><span class="navicon">▧</span> Documents</button>
-      <button data-view="tasks"><span class="navicon">✓</span> Tasks</button>
-      <button data-view="gadgets"><span class="navicon">▧</span> Gadgets</button>
-      <button data-view="dashboard"><span class="navicon">▥</span> Analytics</button>
-      <button data-view="automation"><span class="navicon">↻</span> Automation</button>
-      <button data-view="settings"><span class="navicon">⚙</span> Backup &amp; integrations</button>
+      <button data-view="home" class="active"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> Overview</button>
+      <button data-view="chat"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M11 3Q12 12 21 13Q12 14 11 22Q10 14 2 13Q10 12 11 3Z M19 2v6 M16 5h6"/></svg> AI assistant</button>
+      <button data-view="notes"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4Q5 2 8 2H20V21H7Q4 21 5 17Z M5 18Q5 16 8 16H20 M9 7h7"/></svg> Knowledge</button>
+      <button data-view="documents"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5Z M14 2v6h5 M9 12h6 M9 16h6"/></svg> Documents</button>
+      <button data-view="tasks"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12v8H4V5h10 M8 11l4 4L22 4"/></svg> Tasks</button>
+      <button data-view="gadgets"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2L3 7v10l9 5 9-5V7Z M3 7l9 5 9-5 M12 12v10"/></svg> Gadgets</button>
+      <button data-view="dashboard"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10 M12 20V4 M20 20v-7"/></svg> Analytics</button>
+      <button data-view="automation"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10A8 8 0 0 1 19 8l2 2 M21 4v6h-6 M20 14A8 8 0 0 1 5 16l-2-2 M3 20v-6h6"/></svg> Automation</button>
+      <button data-view="settings"><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4 M8 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M12 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"/></svg> Settings</button>
     </nav>
     <div class="sidebar-foot">
       <div class="quota"><div class="quota-head"><span>AI allowance</span><span id="side-usage">—</span></div><div class="meter"><div id="meter-fill"></div></div><small id="side-reset">Resets daily at 00:00 UTC</small></div>
@@ -41,13 +41,23 @@
     </div>
   </aside>
   <main>
-    <header class="topbar"><div><span class="eyebrow">PERSONAL SPACE</span><h1 id="page-title">Overview</h1></div><span class="pill"><i></i> Free-plan mode</span></header>
+    <header class="topbar"><h1 id="page-title">Overview</h1><time id="today"></time></header>
     <div id="notice" role="status" class="notice hidden"></div>
     <section id="view-home" class="view">
-      <article class="hero"><div><p class="eyebrow">YOUR FOCUS TODAY</p><h2>A space to think,<br>organize and create.</h2><p>Chat with AI, build your knowledge, and manage daily work in one place.</p><button class="primary" data-jump="chat">Open AI assistant →</button></div><div class="orb"><span></span><span></span><span></span><b>✦</b></div></article>
-      <div class="stats"><article><span>Knowledge notes</span><strong id="note-count">0</strong><small><span id="doc-count">0</span> indexed documents</small></article><article><span>Open tasks</span><strong id="task-count">0</strong><small>Awaiting completion</small></article><article><span>AI calls today</span><strong id="usage-count">0/5</strong><small>Application attempt cap</small></article><article><span>Gadgets</span><strong id="gadget-count">0</strong><small>Custom tools and documents</small></article></div>
+      <article class="hero"><div><p class="eyebrow">DAILY WORKSPACE</p><h2>Today’s focus</h2><button class="primary" data-jump="chat">Ask Orbit →</button> <button class="ghost" data-jump="tasks">View tasks</button></div><svg class="sky" aria-hidden="true" viewBox="0 0 800 300" preserveAspectRatio="xMaxYMid slice">
+<defs><linearGradient id="dusk" x2="0.9" y2=".65"><stop stop-color="#282447"/><stop offset=".55" stop-color="#7166ae"/><stop offset="1" stop-color="#f39d8f"/></linearGradient>
+<linearGradient id="moon" x2=".3" y2="1"><stop stop-color="#fff9df"/><stop offset="1" stop-color="#ffb497"/></linearGradient></defs>
+<path fill="url(#dusk)" d="M0 0H800V300H0z"/>
+<g fill="#fff6e5"><circle cx="330" cy="90" r="2"/><circle cx="483" cy="56" r="1.7"/><circle cx="750" cy="84" r="2"/><circle cx="412" cy="138" r="1.2"/><path d="M410 56l2 8 8 2-8 2-2 8-2-8-8-2 8-2z"/></g>
+<g fill="none" stroke="#fff4dc" opacity=".35"><circle cx="602" cy="150" r="111"/><circle cx="602" cy="150" r="118"/><ellipse cx="602" cy="150" rx="230" ry="45" transform="rotate(-23 602 150)"/></g>
+<circle fill="url(#moon)" cx="602" cy="150" r="88"/>
+<path fill="#aa7195" d="M0 220Q300 80 520 190T800 138V300H0Z"/>
+<path fill="#71568c" d="M0 180Q200 110 420 236C600 286 692 117 800 154V300H0Z"/>
+<path fill="#473e74" d="M0 190Q300 156 500 236T800 195V300H0Z"/>
+<path fill="#29254a" d="M0 210C370 175 440 342 800 239V300H0Z"/></svg></article>
+      <div class="stats"><article><span>Knowledge notes</span><strong id="note-count">0</strong><small><span id="doc-count">0</span> indexed documents</small></article><article><span>Open tasks</span><strong id="task-count">0</strong><small>Still to do</small></article><article><span>AI calls today</span><strong id="usage-count">0/5</strong><small>Daily allowance</small></article><article><span>Gadgets</span><strong id="gadget-count">0</strong><small>Saved tools</small></article></div>
       <div class="split"><article class="panel"><div class="panel-head"><h2>Recent conversations</h2><button data-jump="chat" class="link">View all →</button></div><div id="recent-chats" class="list"></div></article><article class="panel"><div class="panel-head"><h2>Upcoming tasks</h2><button data-jump="tasks" class="link">View all →</button></div><div id="recent-tasks" class="list"></div></article></div>
-      <article class="panel compact"><h2>Start from a prompt</h2><div class="templates"><button data-jump="gadgets">Gadget builder<span>Create a table or mind map</span></button><button data-prompt="Help me create a clear project plan with milestones and action items.">Project plan<span>Organize an idea</span></button><button data-prompt="Help me create a concise daily work report. Ask me for the required inputs.">Daily report<span>Summarize progress</span></button><button data-prompt="Help me make a practical study or learning plan.">Learning plan<span>Structure learning</span></button></div></article>
+      <details class="panel compact"><summary>Quick templates</summary><div class="templates"><button data-jump="gadgets">Gadget builder<span>Create a table or mind map</span></button><button data-prompt="Help me create a clear project plan with milestones and action items.">Project plan<span>Organize an idea</span></button><button data-prompt="Help me create a concise daily work report. Ask me for the required inputs.">Daily report<span>Summarize progress</span></button><button data-prompt="Help me make a practical study or learning plan.">Learning plan<span>Structure learning</span></button></div></details>
     </section>
     <section id="view-chat" class="view hidden">
       <div class="chat-layout"><article class="panel conversation-list"><div class="panel-head"><h2>Conversations</h2><button id="new-chat" class="primary small">+ New</button></div><div id="chat-list" class="list"></div></article>
@@ -104,9 +114,16 @@
       <article class="panel"><h2>Recent runs</h2><div id="auto-history" class="list"></div></article>
     </section>
     <section id="view-settings" class="view hidden">
-      <div class="section-head"><div><h2>Backups &amp; integrations</h2><p>Keep your data portable and configure optional external connections privately.</p></div></div>
+      <article class="panel form"><h2>MCP server</h2>
+        <p id="mcp-status" role="status"></p><code id="mcp-url"></code>
+        <p class="muted">A read/write key lets a trusted client search document excerpts, read and edit notes, and manage tasks. It cannot delete records. Use Streamable HTTP with an Authorization header.</p>
+        <div class="action-row"><button id="issue-key" class="primary">Create read/write key</button><button id="revoke-key" class="danger hidden">Revoke key</button></div>
+        <form id="key-form" class="form hidden"><label for="owner-proof">Confirm your workspace token</label><input id="owner-proof" type="password" autocomplete="off" required>
+        <div class="action-row"><button class="primary" id="confirm-key">Confirm</button><button type="button" class="secondary" id="cancel-key">Cancel</button></div></form>
+        <div class="hidden" id="key-result"><label for="key-value">Copy this header now. The key is shown once.</label><input id="key-value" readonly type="password" autocomplete="off"><div class="action-row"><button class="secondary" id="copy-key">Copy header</button><button class="secondary" id="hide-key">Dismiss</button></div></div>
+      </article>
       <article class="panel form"><h2>Backup &amp; restore</h2><p class="muted">Full JSON export includes notes, tasks, conversations, gadgets and indexed documents. Restore merges by IDs and skips existing records; it never resets AI usage or imports credentials.</p><button id="backup-run" class="primary" type="button">Download full backup</button><label class="checkbox"><input id="auto-backup" type="checkbox"> Download a backup on first workspace login/open each day on this browser</label><label for="restore-file">Restore a previous Orbit JSON backup</label><input type="file" id="restore-file" accept=".json"><button id="restore-run" class="secondary" type="button">Merge backup</button><small id="restore-status" role="status"></small><p class="muted">D1 also retains its built-in Free plan Time Travel recovery history. Download backups to independent storage; browser export requires the browser to be open.</p></article>
-      <article class="panel form"><h2>Read-only MCP server</h2><p id="mcp-status" class="muted"></p><p>Endpoint: <code id="mcp-url"></code></p><p class="muted">Add a distinct random 43–128-character secret named MCP_TOKEN in Cloudflare. Configure a Streamable HTTP MCP client with Authorization: Bearer YOUR_MCP_TOKEN. Tools list tasks and note titles, and search imported document excerpts. No writes or AI calls.</p></article>
+
       <article class="panel form"><h2>Free-plan controls</h2><p>AI attempts share a daily cap set in the Worker configuration. Only two Free-eligible model IDs are allowlisted; no paid fallback. This does not measure account-wide neuron usage. Cloudflare may refuse requests at free limits.</p></article>
     </section>
   </main>
