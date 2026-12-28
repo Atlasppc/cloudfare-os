@@ -174,3 +174,13 @@ Push reviewed Free Edition updates to main; GitHub Actions tests and deploys the
 - Static assets bindings: https://developers.cloudflare.com/workers/static-assets/binding/
 
 Orbit Workspace is an independent fork add-on, not an official Cloudflare product or a full Cloudflare OS port.
+
+## Ask your spreadsheet
+
+In **Documents**, choose an XLSX or CSV and select **Extract & preview**. For a workbook named Overall Meeting, Orbit starts with the first visible sheet and up to 10,000 rows. Check the selected sheet, range and heading row. The preset matches CURRENT STATUS first, keeps RUNNING, skips total labels, and removes identical full rows before retaining buyer, order, design, key dates, PO quantities, production and balances. Two sizes with the same order number remain distinct. Formula values come from the saved workbook.
+
+Use **Choose columns and filter rows** to edit the preset, or apply it manually to another sheet. Rules can keep or omit exact comma-separated values from one column. Changing a rule clears the old preview and chat. Select **Apply rules** to review the counts. Optionally save one set of settings locally and reload it on matching headers.
+
+In **Ask your spreadsheet**, try “How many orders?”, “Total sewing balance for buyer 55UK”, “Order 12019” or “Sewing pending for order 12019”. Choose totals with source rows, a paginated table, or a short answer. Local chat uses a bounded set of question patterns and computes over the current selection. Balances keep the sign in the workbook. Pending sums positive differences between PO and completed quantities per row and reports skipped missing pairs. Check skipped counts before using totals.
+
+The local conversation uses no model calls. Only **Save to knowledge library** uploads the filtered preview to D1. For tables saved with rules, select a saved part and **Chat with rows** to reload the group. All parts must be present. Older library copies remain as originally imported. In **AI assistant**, enable indexed documents and select a specific document or part for a focused question. AI uses up to three matching excerpts per request, with fresh context each time. Use spreadsheet chat for complete totals. Search is lexical and does not train a model.
