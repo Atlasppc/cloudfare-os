@@ -15,6 +15,8 @@ Keep this original fork, `Sathyamoorthy143/cloudflare-os`, on `main`. The [Cloud
 - GitHub repository settings: **Settings → Secrets and variables → Actions**. Deployment uses the secret `CLOUDFLARE_API_TOKEN` and variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_ID`.
 - GitHub [Actions → Deploy Free Edition to Cloudflare](https://github.com/Sathyamoorthy143/cloudflare-os/actions/workflows/free-edition-deploy.yml) → **Run workflow** on `main` to retry.
 
+**Production deployment verified (28 December 2026):** [GitHub Actions run #2](https://github.com/Sathyamoorthy143/cloudflare-os/actions/runs/52209666514) passed all 14 contract tests, uploaded the four static assets, deployed the ordinary Worker with DB and AI bindings, and confirmed the public frontend and fail-closed API over HTTPS. The Cloudflare dashboard showed the expected D1 and Workers AI bindings and the 5-attempt daily app limit. Authenticated production D1 operations and actual AI inference remain to be verified after the owner sets the private login secret. No paid plan upgrade was made.
+
 After the deployment succeeds, set `WORKSPACE_TOKEN` as a **secret on the Cloudflare Worker** (not a GitHub variable). Generate/store it privately using a password manager or a cryptographically secure generator. The API fails closed until the token is set.
 
 See the [GitHub Actions setup and verification guide](free-edition/README.md#recommended-github-actions-deployment) for permissions, schema setup, private login, troubleshooting and manual recovery. Do not also enable Cloudflare Builds for the same Worker. No laptop or external ping service needs to remain running; service availability is subject to Cloudflare's shared free quotas and terms, which may change.
