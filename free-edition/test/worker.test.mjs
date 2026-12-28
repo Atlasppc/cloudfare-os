@@ -291,6 +291,7 @@ test('grounded chat restricts document, matches exact identifiers and omits hist
   const chat=(await f.req('/api/chats','POST',{title:'Checks'})).data.id;
   const send=(prompt,documentId=doc)=>f.req('/api/chats/'+chat+'/send','POST',{prompt,documentId,useDocuments:true});
   assert.equal((await send('test','bad-id')).status,400);
+  assert.match((await send('Order 39')).data.response,/No matching/);
   assert.match((await send('Order 1201')).data.response,/No matching/);
   assert.match((await send('Order 12019 buyer 55')).data.response,/No matching/);
   assert.equal(f.env.AI.calls.length,0);
