@@ -1,0 +1,80 @@
+name: Deploy Free Edition to Cloudflare
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'free-edition/**'
+      - '.github/workflows/free-edition-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit-workspace-free-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'Sathyamoorthy143/cloudflare-os' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: free-edition
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_D1_ID: ${{ vars.CLOUDFLARE_D1_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+      WORKSPACE_URL: https://orbit-workspace-free.sk143sathyabusiness.workers.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - name: Enable independent project package manager
+        run: corepack enable
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Test API and frontend contract
+        run: pnpm test
+      - name: Prepare explicit deployment configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[[:xdigit:]]{32}$ ]]; then
+            echo "::error::Set CLOUDFLARE_ACCOUNT_ID repository variable."
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN repository secret."
+            exit 1
+          fi
+          pnpm run config -- "$CLOUDFLARE_D1_ID" orbit-workspace-free orbit-workspace-free
+      - name: Deploy only the existing Free Edition Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run deploy:manual
+      - name: Verify live frontend and fail-closed API
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --retry 3 --retry-delay 2 --max-time 20 "$WORKSPACE_URL/" -o /tmp/orbit-home.html
+          grep -Fq '<title>Orbit Workspace</title>' /tmp/orbit-home.html
+          HTTP_CODE="$(curl --silent --show-error --max-time 20 -o /tmp/orbit-api.json -w '%{http_code}' "$WORKSPACE_URL/api/state")"
+          node --input-type=module - "$HTTP_CODE" <<'JS'
+          import fs from 'node:fs';
+          const status = Number(process.argv[2]);
+          const body = JSON.parse(fs.readFileSync('/tmp/orbit-api.json','utf8'));
+          const message = body.error;
+          if (status === 401 && message === 'Sign in required.') {
+            console.log('Frontend and protected API verified.');
+          } else if (status === 503 && String(message).startsWith('Workspace not initialized.')) {
+            console.log('Frontend and fail-closed API verified; set WORKSPACE_TOKEN to enable login.');
+          } else {
+            throw new Error('Unexpected anonymous API response: HTTP ' + status);
+          }
+          JS
