@@ -279,3 +279,25 @@ test('paired Colab API isolates key scopes, sends one job and revokes cleanly',a
   await f.req('/api/studio','POST',{action:'revoke'});
   assert.equal((await api('models',client)).status,401);
 });
+
+test('grounded chat restricts document, matches exact identifiers and omits history or unrelated rows',async()=>{
+  const f=fixture('3');await f.login();
+  async function add(title,value){
+    const id=(await f.req('/api/documents','POST',{title,kind:'xlsx'})).data.id;
+    await f.req('/api/documents/'+id+'/chunks','POST',{start:0,chunks:['Sheet: Orders\nBuyer | Order | Sewing\n[Row 12] 39 | 12019 | '+value+'\n[Row 13] 55 | 120190 | other']});
+    await f.req('/api/documents/'+id+'/finish','POST',{});return id;
+  }
+  const doc=await add('New','verified');await add('Old','stale');
+  const chat=(await f.req('/api/chats','POST',{title:'Checks'})).data.id;
+  const send=(prompt,documentId=doc)=>f.req('/api/chats/'+chat+'/send','POST',{prompt,documentId,useDocuments:true});
+  assert.equal((await send('test','bad-id')).status,400);
+  assert.match((await send('Order 39')).data.response,/No matching/);
+  assert.match((await send('Order 1201')).data.response,/No matching/);
+  assert.match((await send('Order 12019 buyer 55')).data.response,/No matching/);
+  assert.equal(f.env.AI.calls.length,0);
+  const reply=await send('What is the sewing for order 12019 buyer 39?');
+  assert.equal(reply.data.sources.length,1);assert.equal(reply.data.sources[0].id,doc);
+  const messages=f.env.AI.calls[0].input.messages;
+  assert.equal(messages.length,2);assert.match(messages[0].content,/verified/);
+  assert.doesNotMatch(messages[0].content,/stale|120190/);
+});

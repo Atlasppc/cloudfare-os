@@ -63,7 +63,7 @@
       <div class="chat-layout"><article class="panel conversation-list"><div class="panel-head"><h2>Conversations</h2><button id="new-chat" class="primary small">+ New</button></div><div id="chat-list" class="list"></div></article>
       <article class="panel chat-panel"><div class="panel-head"><div><h2 id="chat-title">Choose a conversation</h2><small>Workers AI · saved workspace context available</small></div><button id="delete-chat" class="danger small hidden">Delete</button></div>
       <div id="messages" class="messages"><p class="empty">Create or choose a conversation to start.</p></div>
-      <form id="chat-form" class="composer"><label class="checkbox"><input id="use-notes" type="checkbox"> Include relevant saved notes in this request</label><label class="checkbox"><input id="use-documents" type="checkbox"> Retrieve relevant imported document excerpts</label><label for="ai-model">AI model</label><select id="ai-model"><option value="@cf/zai-org/glm-4.7-flash">GLM 4.7 Flash</option></select><label class="checkbox"><input type="checkbox" id="notebook-mode"> Use Google Colab for this question</label>
+      <form id="chat-form" class="composer"><label class="checkbox"><input id="use-notes" type="checkbox"> Include relevant saved notes in this request</label><label class="checkbox"><input id="use-documents" type="checkbox"> Use indexed documents for this question</label><label id="scope-wrap" class="hidden">Search in<select id="doc-scope"><option value="">All indexed documents</option></select><small>Each question uses fresh excerpts. Use Documents for full spreadsheet totals.</small></label><label for="ai-model">AI model</label><select id="ai-model"><option value="@cf/zai-org/glm-4.7-flash">GLM 4.7 Flash</option></select><label class="checkbox"><input type="checkbox" id="notebook-mode"> Use Google Colab for this question</label>
       <small id="notebook-info" class="hidden">Run setup in the <a href="https://colab.research.google.com/github/Sathyamoorthy143/cloudflare-os/blob/main/free-edition/notebooks/Orbit_Colab.ipynb" target="_blank" rel="noopener noreferrer">Orbit notebook</a> first. Only this question is shared when you run its last cell.</small>
       <div id="notebook-result" class="hidden"><label for="notebook-code">Private code · paste in the last cell</label>
         <input id="notebook-code" type="password" readonly autocomplete="off">
@@ -100,7 +100,7 @@
       <article class="panel"><form id="task-form" class="task-form"><input id="task-title" required maxlength="180" placeholder="Add a task" aria-label="New task"><input id="task-date" type="date" aria-label="Due date"><button type="submit" class="primary">+ Add task</button></form><div id="tasks-list" class="list"></div></article>
     </section>
       <section id="view-documents" class="view hidden">
-      <div class="section-head"><div><h2>Document library</h2><p>Import text and spreadsheets locally, search their indexed excerpts, then opt in to context in AI chat.</p></div></div>
+      <div class="section-head"><div><h2>Document library</h2><p>Choose the rows and fields to keep. Ask questions locally or save the preview for AI chat.</p></div></div>
       <article class="panel form"><h2>Import a file</h2><p class="muted">XLSX up to 32 MB · TXT, MD, JSON, CSV, TSV and text PDF up to 8 MB. Select Excel rows before saving. Large text selections are split automatically. Scanned PDFs need OCR.</p><label for="document-file">Choose a local file</label><input id="document-file" type="file" accept=".txt,.md,.json,.csv,.tsv,.xlsx,.pdf"><button type="button" id="doc-parse" class="secondary">Extract &amp; preview</button>
       <details><summary>Import selected files from Google Drive</summary><p class="muted">Optional, uses Google Picker with per-file consent. Set up a Google Cloud web OAuth client, restricted API key and project number. Only selected files are downloaded; OAuth tokens stay in memory.</p><div class="form"><label>OAuth client ID<input id="drive-client" placeholder="…apps.googleusercontent.com"></label><label>Restricted API key<input id="drive-key" type="password" autocomplete="off"></label><label>Google Cloud project number<input id="drive-project" inputmode="numeric"></label><button type="button" class="secondary" id="drive-prepare">Load Google Picker</button><button type="button" class="primary hidden" id="drive-choose">Choose one Drive file</button></div></details>
       <div id="workbook-controls" class="form hidden">
@@ -110,9 +110,39 @@
         <button class="secondary" type="button" id="apply-range">Preview selection</button>
       </div>
       <small id="parse-feedback" role="status"></small>
-      <div id="import-preview-wrap" class="hidden form"><h3 id="import-title"></h3><small id="import-info"></small><pre id="import-preview" class="preview-text"></pre><div class="action-row"><button class="primary" id="doc-save" type="button">Save to knowledge library</button><button class="secondary" data-jump="dashboard">Open analytics</button></div><small id="import-status" role="status"></small></div></article>
+      <fieldset id="file-rules" class="rule-box hidden">
+        <legend>File rules</legend>
+        <div class="action-row"><button type="button" id="meeting-preset" class="secondary small">Overall Meeting · RUNNING</button><button type="button" id="rule-custom" class="link">All fields &amp; rows</button></div>
+        <details id="rule-edit"><summary>Choose columns and filter rows</summary>
+          <div class="form">
+            <label>Heading row<select id="header-row"></select></label>
+            <div class="rule-filters">
+              <label>Filter column<select id="rule-field"></select></label>
+              <label>Action<select id="rule-action"><option value="keep">Keep only</option><option value="omit">Omit</option></select></label>
+              <label>Exact values<input id="rule-value" maxlength="300" placeholder="Separate with commas"></label>
+            </div>
+            <div class="action-row"><label class="checkbox"><input type="checkbox" id="rule-totals"> Skip totals and subtotals</label><label class="checkbox"><input type="checkbox" id="rule-duplicates"> Remove exact duplicate rows</label></div>
+            <div class="action-row"><strong>Fields to keep</strong><button type="button" class="link" id="columns-all">All</button><button type="button" class="link" id="columns-none">None</button></div>
+            <div id="rule-columns"></div>
+            <div class="action-row"><button type="button" id="apply-rules" class="primary small">Apply rules</button><button type="button" class="link" id="remember-rules">Save rules on this device</button><button type="button" class="link" id="reuse-rules">Load saved rules</button><button type="button" class="link" id="forget-rules">Forget rules</button></div>
+            <small>One reusable set per browser. Only matching headers can use it. Saving stores column names and filter settings locally.</small>
+          </div>
+        </details>
+        <div id="rule-report" role="status"></div>
+      </fieldset>
+      <article id="file-chat" class="panel hidden">
+        <div class="panel-head"><div><p class="eyebrow">LOCAL · NO AI CALLS</p><h2>Ask your spreadsheet</h2><small id="file-source"></small></div><button class="link" type="button" id="file-clear">Clear</button></div>
+        <div id="file-transcript" role="log" aria-live="polite"></div>
+        <div class="action-row" id="file-suggestions"></div>
+        <form id="file-form" class="form">
+          <div class="action-row"><label for="reply-format">Answer style</label><select id="reply-format"><option value="source">Totals + source rows</option><option value="table">Detailed table</option><option value="short">Short answer</option></select></div>
+          <div class="inline-form"><input id="file-input" required maxlength="200" aria-label="Ask your spreadsheet" placeholder="Total sewing balance for buyer 55UK"><button class="primary" type="submit">Ask ↑</button></div>
+        </form>
+        <small>Ask about an order, buyer or design, count rows, or total a production field. Balances keep the saved sign. Pending uses positive PO shortfalls per row. Blank quantities are skipped.</small>
+      </article>
+      <div id="import-preview-wrap" class="hidden form"><h3 id="import-title"></h3><small id="import-info"></small><details open><summary>Review the data to save</summary><pre id="import-preview" class="preview-text"></pre></details><div class="action-row"><button class="primary" id="doc-save" type="button">Save to knowledge library</button><button class="secondary" data-jump="dashboard">Open analytics</button></div><small id="import-status" role="status"></small></div></article>
       <article class="panel form"><h2>Search document excerpts</h2><form id="doc-search-form" class="inline-form"><input id="doc-search" aria-label="Search document text" placeholder="Keywords, order number, procedure…" required maxlength="200"><button class="primary">Search</button></form><div id="doc-results" class="list"></div></article>
-      <div class="notes-layout"><article class="panel"><h2>Indexed documents</h2><div id="documents-list" class="list"></div></article><article class="panel"><div class="panel-head"><h2 id="doc-detail-title">Select a document</h2><button id="doc-delete" class="danger small hidden">Delete</button></div><pre id="doc-content" class="preview-text"></pre></article></div>
+      <div class="notes-layout"><article class="panel"><h2>Indexed documents</h2><div id="documents-list" class="list"></div></article><article class="panel"><div class="panel-head"><h2 id="doc-detail-title">Select a document</h2><button type="button" id="open-table" class="secondary small hidden">Chat with rows</button><button id="doc-delete" class="danger small hidden">Delete</button></div><pre id="doc-content" class="preview-text"></pre></article></div>
     </section>
     <section id="view-dashboard" class="view hidden">
       <div class="section-head"><div><h2>Production analytics</h2><p>Deterministic plan vs actual calculation from an imported spreadsheet or CSV. No AI calls required.</p></div><button class="secondary" data-jump="documents">Import data</button></div>

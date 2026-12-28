@@ -1,3 +1,5 @@
+import {connectRules} from '/rules.js';
+import {meetingFile,restoreTable} from '/file-chat.js';
 import {documentParts,parseFile,splitDocument,summarizeColumns} from '/imports.js';
 import {prepareDrive,chooseDrive,resetDrive} from '/drive.js';
 const $=id=>document.getElementById(id);
@@ -42,14 +44,44 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     }catch(err){notice(err.message,true);}
     finally{buttons.forEach(id=>$(id).disabled=false);}
   };
-  const setBusy=v=>{busy=v;for(const id of ['doc-parse','doc-save','apply-range','workbook-sheet','first-row','last-row','document-file','restore-run','backup-run','automation-run','dashboard-save','drive-choose'])$(id).disabled=v;};
+  const setBusy=v=>{busy=v;for(const id of ['doc-parse','doc-save','file-rules','open-table','apply-range','workbook-sheet','first-row','last-row','document-file','restore-run','backup-run','automation-run','dashboard-save','drive-choose'])$(id).disabled=v;};
   const guarded=fn=>async()=>{if(busy)return;setBusy(true);try{await fn();}catch(e){notice(e.message,true);}finally{setBusy(false);}};
   const download=(data,name)=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const groupPattern=/ · ([a-f0-9]{12})(R?) · (\d+) of (\d+)$/;
+  $('open-table').onclick=guarded(async()=>{
+    const epoch=generation,d=plus.documents.find(x=>x.id===doc);
+    if(!d?.ready)return;
+    const tag=d.title.match(groupPattern);
+    let parts=[d];
+    if(tag){
+      parts=plus.documents.filter(x=>x.ready&&x.title.match(groupPattern)?.[1]===tag[1])
+        .sort((a,b)=>Number(a.title.match(groupPattern)[3])-Number(b.title.match(groupPattern)[3]));
+      if(parts.length!==Number(tag[4])||parts.some((x,i)=>Number(x.title.match(groupPattern)[3])!==i+1))throw Error('Some parts are missing. Open the original file to get complete totals.');
+    }
+    const chunks=[];
+    for(const part of parts){
+      if(epoch!==generation)return;
+      const r=await api('/documents/'+part.id);
+      chunks.push(...r.chunks.map(x=>x.body));
+    }
+    if(epoch!==generation)return;
+    const table=restoreTable(chunks);
+    table.running=!!tag?.[2];
+    if(parsed&&!confirm('Replace the local preview with this saved table?'))return;
+    forgetFile();$('document-file').value='';
+    rules.chat(table,d.title.replace(groupPattern,'')+' · Saved selection');
+    $('file-chat').scrollIntoView({block:'center'});
+  });
   function showDocs(){
+    const scope=$('doc-scope'),chosen=scope.value;
+    scope.replaceChildren(new Option('All indexed documents',''));
+    for(const d of plus?.documents||[])if(d.ready)scope.add(new Option(d.title,d.id));
+    if(chosen&&Array.from(scope.options).some(x=>x.value===chosen))scope.value=chosen;
+    else if(chosen){$('use-documents').checked=false;$('use-documents').onchange();}
     const parent=$('documents-list');parent.replaceChildren();
     if(!plus?.documents.length){empty(parent,'No imported documents yet.');return;}
     for(const d of plus.documents){
-      const b=button(d.title,'item-button'+(doc===d.id?' selected':''),async()=>{try{const r=await api('/documents/'+d.id);doc=d.id;$('doc-detail-title').textContent=r.title;$('doc-content').textContent=r.chunks.map(x=>x.body).join('\n\n');$('doc-delete').classList.remove('hidden');showDocs();}catch(e){notice(e.message,true);}});
+      const b=button(d.title,'item-button'+(doc===d.id?' selected':''),async()=>{try{const epoch=generation,r=await api('/documents/'+d.id);if(epoch!==generation)return;doc=d.id;$('open-table').classList.toggle('hidden',!r.ready||!/^Sheet: .+\n[^\n]+\n\[Row \d+\] /.test(r.chunks[0]?.body));$('doc-detail-title').textContent=r.title;$('doc-content').textContent=r.chunks.map(x=>x.body).join('\n\n');$('doc-delete').classList.remove('hidden');showDocs();}catch(e){notice(e.message,true);}});
       b.append(el('div','row-sub',d.kind.toUpperCase()+' · '+d.chunks+' chunks · '+(d.ready?'Ready':'Incomplete')));parent.append(b);
     }
   }
@@ -74,15 +106,19 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     showDocs();renderAutomation();
   }
   let workbook=null,driveSource=false;
-  function clearPreview(){
-    parsed=null;
+  const rules=connectRules({el,button,notice,showParsed,discard});
+  function clearPreview(){rules.reset();}
+  function discard(){
+    parsed=null;$('import-title').textContent=$('import-info').textContent='';
+    for(const id of ['dashboard-sheet','dashboard-plan','dashboard-actual'])$(id).replaceChildren();
+    for(const id of ['dash-plan','dash-actual','dash-percent','dash-gap','dashboard-summary'])$(id).textContent='—';
     $('import-preview-wrap').classList.add('hidden');
     $('dashboard-data').classList.add('hidden');
-    $('parse-feedback').textContent=$('import-status').textContent=$('import-preview').textContent='';
+    $('import-status').textContent=$('import-preview').textContent='';
     $('dashboard-preview').replaceChildren();
   }
   function forgetFile(){
-    clearPreview();workbook=null;driveSource=false;
+    clearPreview();$('parse-feedback').textContent='';workbook=null;driveSource=false;
     $('workbook-controls').classList.add('hidden');$('workbook-sheet').replaceChildren();
   }
   function configure(settings){
@@ -99,11 +135,18 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     if(/\.xlsx$/i.test(file.name)){workbook=file;driveSource=drive;}
     $('parse-feedback').textContent='Reading locally…';
     try{
-      const p=await parseFile(file,range,s=>{if(epoch===generation)configure(s);});
+      const read=selection=>parseFile(file,selection,s=>{if(epoch===generation)configure(s);});
+      const meeting=!range&&meetingFile(file.name);
+      let p;
+      try{p=await read(meeting?{meeting:true}:range);}
+      catch(e){
+        if(!meeting||epoch!==generation||!/(Too much data in this selection|Choose fewer rows to reduce text size)/.test(e.message))throw e;
+        p=await read({meeting:true,to:5000});
+      }
       if(epoch!==generation)return;
       if(drive)p.kind='drive';
       $('parse-feedback').textContent=p.rowsRead?fmt(p.rowsRead)+' rows from '+p.sheets.map(s=>s.name).join(', ')+(p.more?' · Later rows exist. Change the range to include them.':''):'Ready for review.';
-      showParsed(p);
+      rules.start(p);
     }catch(e){if(epoch===generation)$('parse-feedback').textContent=e.message;throw e;}
   }
   $('document-file').onchange=forgetFile;
@@ -111,7 +154,8 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
   $('apply-range').onclick=guarded(()=>preview(workbook,driveSource,{sheet:Number($('workbook-sheet').value),from:Number($('first-row').value),to:Number($('last-row').value)}));
   function showParsed(p){
     parsed=p;$('import-title').textContent=p.title;$('import-preview').textContent=p.text.slice(0,3500);
-    $('import-preview-wrap').classList.remove('hidden');$('import-info').textContent=fmt(p.text.length)+' extracted characters'+' · '+documentParts(p.text).length+' library part(s) · Preview shows the first 3,500 characters.';
+    $('import-preview-wrap').classList.remove('hidden');$('import-info').textContent=fmt(p.text.length)+' extracted characters'+' · '+(p.parts?.length??documentParts(p.text).length)+' library part(s) · Preview shows the first 3,500 characters.';
+    if(p.indexError)$('import-info').textContent=p.indexError;
     const sheets=$('dashboard-sheet');sheets.replaceChildren();
     for(let i=0;i<p.sheets.length;i++){const o=el('option','',p.sheets[i].name);o.value=String(i);sheets.append(o);}
     $('dashboard-data').classList.toggle('hidden',!p.sheets.length);if(p.sheets.length)selectSheet();
@@ -132,7 +176,9 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
   $('doc-parse').onclick=guarded(()=>preview($('document-file').files[0]));
   $('doc-save').onclick=guarded(async()=>{
     if(!parsed)throw Error('Preview the selection first.');
-    const p=parsed,parts=documentParts(p.text),epoch=generation;
+    const p=parsed,parts=p.parts??documentParts(p.text),epoch=generation;
+    if(p.indexError)throw Error(p.indexError);
+    if(p.parts&&parts.length>1)p.group??=crypto.randomUUID().replaceAll('-','').slice(0,12);
     if(!parts.length)throw Error('No text to save.');
     if(parts.length-(p.saved||0)>100-(plus?.documents.length||0))throw Error('Not enough library space for '+parts.length+' parts. Choose fewer rows.');
     if(parts.length>1&&!p.saved&&!confirm('Save this selection as '+parts.length+' numbered documents?'))return;
@@ -140,15 +186,15 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     try{
       while(p.saved<parts.length){
         if(epoch!==generation)return;
-        const suffix=parts.length>1?' · '+(p.saved+1)+' of '+parts.length:'';
-        await upload(p.title.slice(0,120-suffix.length)+suffix,p.kind,splitDocument(parts[p.saved]));
+        const suffix=parts.length>1?(p.group?' · '+p.group+(p.running?'R':''):'')+' · '+(p.saved+1)+' of '+parts.length:'';
+        await upload(p.title.slice(0,120-suffix.length)+suffix,p.kind,p.parts?parts[p.saved]:splitDocument(parts[p.saved]));
         p.saved++;
       }
     }catch(err){$('import-status').textContent=p.saved+' parts saved. Click Save to resume the remaining parts.';throw err;}
     if(epoch!==generation)return;
     await refresh();notice('Document indexed and ready for retrieval.');$('import-status').textContent='Import complete. '+p.saved+' part(s) saved.';
   });
-  $('doc-delete').addEventListener('click',guarded(async()=>{if(!doc||!confirm('Delete this imported document?'))return;await api('/documents/'+doc,'DELETE',{});doc=null;$('doc-delete').classList.add('hidden');$('doc-detail-title').textContent='Select a document';$('doc-content').textContent='';await refresh();notice('Document deleted.');}));
+  $('doc-delete').addEventListener('click',guarded(async()=>{if(!doc||!confirm('Delete this imported document?'))return;await api('/documents/'+doc,'DELETE',{});doc=null;$('open-table').classList.add('hidden');$('doc-delete').classList.add('hidden');$('doc-detail-title').textContent='Select a document';$('doc-content').textContent='';await refresh();notice('Document deleted.');}));
   $('doc-search-form').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/documents/search','POST',{q:$('doc-search').value});const p=$('doc-results');p.replaceChildren();for(const x of r.results){const section=el('article','search-result');section.append(el('strong','',x.title+' · chunk '+(x.position+1)),el('p','',x.body));p.append(section);}if(!r.results.length)empty(p,'No matching excerpts. Try a different keyword.');}catch(e){notice(e.message,true);}});
   $('drive-prepare').addEventListener('click',guarded(async()=>{await prepareDrive();driveReady=true;$('drive-prepare').textContent='Google Picker loaded';$('drive-choose').classList.remove('hidden');notice('Google Picker ready. Choose one file.');}));
   $('drive-choose').addEventListener('click',()=>{if(busy||!driveReady)return;chooseDrive({clientId:$('drive-client').value.trim(),apiKey:$('drive-key').value.trim(),project:$('drive-project').value.trim()},async file=>{if(busy)throw Error('Finish the active import first.');setBusy(true);try{await preview(file,true);}finally{setBusy(false);}},e=>notice(e,true));});
@@ -188,6 +234,6 @@ export function connectPlus({api,notice,el,button,empty,load,state,show}){
     for(const d of data.documents||[]){try{if(d.ready!==1||!Array.isArray(d.chunks)||d.chunks.length>60)throw Error('Invalid document.');const chunks=d.chunks.map(c=>c.body);const ok=await upload(d.title,d.kind,chunks,d.id);ok?done++:skipped++;}catch{failed++;}$('restore-status').textContent=done+' restored / '+skipped+' skipped / '+failed+' failed';}
     await load();await refresh();notice('Restore finished: '+done+' restored, '+skipped+' skipped, '+failed+' failed.',!!failed);
   }));
-  function reset(){forgetFile();clearKey();generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
+  function reset(){forgetFile();$('open-table').classList.add('hidden');$('use-documents').checked=false;$('use-documents').onchange();$('doc-scope').replaceChildren();$('doc-search').value='';$('doc-detail-title').textContent='Select a document';clearKey();generation++;resetDrive();plus=null;parsed=null;doc=null;$('doc-content').textContent='';$('doc-results').replaceChildren();$('documents-list').replaceChildren();$('import-preview-wrap').classList.add('hidden');$('dashboard-data').classList.add('hidden');$('doc-delete').classList.add('hidden');$('document-file').value='';$('restore-file').value='';$('drive-client').value='';$('drive-key').value='';$('drive-project').value='';$('doc-count').textContent='0';}
   return {refresh,onEnter,reset,backup,clearKey};
 }

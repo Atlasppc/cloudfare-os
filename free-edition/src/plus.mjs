@@ -11,13 +11,56 @@ const one=async(db,s,...a)=>db.prepare(s).bind(...a).first();
 const run=async(db,s,...a)=>db.prepare(s).bind(...a).run();
 const now=()=>new Date().toISOString();
 const localDay=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
-const terms=q=>[...new Set(q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[])].slice(0,5);
-export async function searchDocuments(db,q,limit=4){
-  const keys=terms(q);if(!keys.length)return [];
-  // All query arguments are bound; SQLite performs all matching, so Worker CPU remains small.
-  const score=keys.map(()=>'(CASE WHEN instr(lower(c.body),?)>0 THEN 1 ELSE 0 END + CASE WHEN instr(lower(d.title),?)>0 THEN 2 ELSE 0 END)').join('+');
-  return all(db,'SELECT d.id,d.title,c.position,c.body,('+score+') AS score FROM document_chunks c JOIN documents d ON d.id=c.document_id WHERE d.ready=1 AND ('+keys.map(()=>'(instr(lower(c.body),?)>0 OR instr(lower(d.title),?)>0)').join(' OR ')+') ORDER BY score DESC,d.id,c.position LIMIT ?',...keys.flatMap(x=>[x,x]),...keys.flatMap(x=>[x,x]),Math.min(8,limit));
+const noise=new Set('the and are can could what when where why which who find show give tell me this that from with have for about please does how many much is in my of on to a an do did document file'.split(' '));
+const terms=q=>[...new Set(q.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[])]
+  .filter(t=>!noise.has(t)&&(t.length>1||/\d/.test(t)))
+  .sort((a,b)=>Number(/\d/.test(b))-Number(/\d/.test(a))).slice(0,8);
+export async function searchDocuments(db,q,limit=4,scope=null){
+  const keys=terms(q),numbers=keys.filter(k=>/\d/.test(k));
+  const summary=scope&&/\b(summarize|summary|overview|summarise)\b/i.test(q)&&!numbers.length;
+  if(!keys.length&&!summary)return [];
+  // SQL handles the bounded first pass. Values are bound and GLOB receives only letter/digit tokens.
+  const args=[];
+  const score=keys.map(k=>{
+    args.push(k,k);
+    return '(CASE WHEN instr(lower(c.body),?)>0 THEN 2 ELSE 0 END + CASE WHEN instr(lower(d.title),?)>0 THEN 1 ELSE 0 END)';
+  }).join('+')||'0';
+  const filters=['d.ready=1'];
+  if(scope){filters.push('d.id=?');args.push(scope);}
+  for(const token of numbers){
+    filters.push("(' '||lower(c.body)||' ') GLOB ?");
+    args.push('*[^a-z0-9]'+token+'[^a-z0-9]*');
+  }
+  const rows=await all(db,'SELECT d.id,d.title,c.position,c.body,('+score+') AS score FROM document_chunks c JOIN documents d ON d.id=c.document_id WHERE '+filters.join(' AND ')+' ORDER BY score DESC,d.created_at DESC,c.position LIMIT 32',...args);
+  const matches=[];
+  const requested=[...q.toLowerCase().matchAll(/\b(order|po|buyer|design)\b\s*(?:(?:no\.?|number|id)\s+)?[#:=]?\s*([a-z0-9]*\d[a-z0-9]*)\b/g)];
+  for(const row of rows){
+    if(!row.score&&!summary)break;
+    const lines=row.body.split('\n');
+    if(numbers.length&&lines[0].startsWith('Sheet: ')&&/^\[Row \d+\] /.test(lines[2])){
+      const fields=lines[1].toLowerCase().split(' | ').map(x=>x.replace(/[.#_]/g,' ').trim());
+      const checks=requested.map(([,label,value])=>{
+        const types=label==='po'||label==='order'?['po','order']:[label];
+        const positions=fields.flatMap((f,i)=>types.some(t=>[t,t+' no',t+' number',t+' id',t+' code',t+' name'].includes(f))?[i]:[]);
+        return cells=>positions.some(i=>cells[i]?.trim().toLowerCase()===value);
+      });
+      const hits=lines.slice(2).filter(line=>{
+        const data=line.replace(/^\[Row \d+\] /,'');
+        const words=termsOfRow(data);
+        return numbers.every(n=>words.has(n))&&checks.every(check=>check(data.split(' | ')));
+      });
+      if(!hits.length)continue;
+      row.body=lines.slice(0,2).concat(hits).join('\n');
+    }
+    const words=termsOfRow(row.body+' '+row.title);
+    const overlap=keys.filter(k=>words.has(k)).length;
+    if(!overlap&&!summary)continue;
+    row.score+=overlap*4;
+    matches.push(row);
+  }
+  return matches.sort((a,b)=>b.score-a.score).slice(0,Math.min(8,limit));
 }
+function termsOfRow(s){return new Set(s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]);}
 export async function listDocs(db){return all(db,'SELECT d.id,d.title,d.kind,d.ready,d.created_at,COUNT(c.position) AS chunks FROM documents d LEFT JOIN document_chunks c ON c.document_id=d.id GROUP BY d.id ORDER BY d.created_at DESC LIMIT 100');}
 export const telegramReady=env=>/^\d{4,}:[A-Za-z0-9_-]{20,}$/.test(env.TELEGRAM_BOT_TOKEN||'')&&/^-?\d{3,20}$/.test(env.TELEGRAM_CHAT_ID||'');
 export async function digest(db,day=localDay()){
@@ -48,7 +91,7 @@ export async function dailyAutomation(env){
   return {status,...d};
 }
 const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-const getId=(v,fail)=>{if(typeof v!=='string'||!UUID.test(v))fail(400,'Invalid record ID.');return v;};
+export const getId=(v,fail)=>{if(typeof v!=='string'||!UUID.test(v))fail(400,'Invalid record ID.');return v;};
 const safeTimestamp=v=>typeof v==='string'&&v.length<=32&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():now();
 export async function plusDispatch(req,env,h){
   const {json,fail,body,str,cap}=h,db=env.DB,url=new URL(req.url),p=url.pathname,m=req.method;
