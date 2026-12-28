@@ -1,5 +1,5 @@
 // Optional Google Picker. The OAuth access token is held only in this module's memory.
-import {FILE_LIMIT,parseFile} from '/imports.js';
+import {fileLimit} from '/imports.js';
 let loaded=false,oauthToken='',epoch=0;
 export function resetDrive(){epoch++;oauthToken='';}
 function loadScript(url){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.async=true;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error('Google library could not load.'));};document.head.append(s);});}
@@ -9,10 +9,10 @@ export async function prepareDrive(){
   await new Promise((resolve,reject)=>google&&gapi.load('picker',{callback:resolve,onerror:()=>reject(Error('Google Picker unavailable.')),timeout:15000,ontimeout:()=>reject(Error('Google Picker timed out.'))}));
   loaded=true;
 }
-async function boundedBlob(res){
+async function boundedBlob(res,limit){
   if(!res.ok)throw Error('Google Drive download failed: HTTP '+res.status);
-  if(Number(res.headers.get('content-length')||0)>FILE_LIMIT)throw Error('Drive file exceeds 8 MB.');
-  const r=res.body.getReader(),parts=[];let n=0;try{while(true){const {done,value}=await r.read();if(done)break;n+=value.length;if(n>FILE_LIMIT)throw Error('Drive file exceeds 8 MB.');parts.push(value);}}finally{await r.cancel().catch(()=>{});}
+  if(Number(res.headers.get('content-length')||0)>limit)throw Error('Drive limit is 32 MB for XLSX or 8 MB for other files.');
+  const r=res.body.getReader(),parts=[];let n=0;try{while(true){const {done,value}=await r.read();if(done)break;n+=value.length;if(n>limit)throw Error('Drive limit is 32 MB for XLSX or 8 MB for other files.');parts.push(value);}}finally{await r.cancel().catch(()=>{});}
   return new Blob(parts);
 }
 export function chooseDrive(config,onFile,onError){
@@ -40,9 +40,10 @@ export function chooseDrive(config,onFile,onError){
             if(mime==='application/vnd.google-apps.document'){url=base+'/export?mimeType=text%2Fplain';name+='.txt';}
             else if(mime==='application/vnd.google-apps.spreadsheet'){url=base+'/export?mimeType='+encodeURIComponent('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');name+='.xlsx';}
             else if(mime?.startsWith('application/vnd.google-apps.'))throw Error('Choose a Google Doc, Sheet or supported uploaded file.');
-            if(Number(meta.size||0)>FILE_LIMIT)throw Error('Drive file exceeds 8 MB.');
-            const blob=await boundedBlob(await fetch(url,{headers}));if(started!==epoch)return;
-            const parsed=await parseFile(new File([blob],name));if(started!==epoch)return;parsed.kind='drive';onFile(parsed);
+            const limit=fileLimit(name);
+            if(Number(meta.size||0)>limit)throw Error('Drive limit is 32 MB for XLSX or 8 MB for other files.');
+            const blob=await boundedBlob(await fetch(url,{headers}),limit);if(started!==epoch)return;
+            if(started!==epoch)return;await onFile(new File([blob],name));
           }catch(e){if(started===epoch)onError(e.message);}finally{if(started===epoch)oauthToken='';}
         }).build();picker.setVisible(true);
       }catch(e){oauthToken='';onError(e.message);}
