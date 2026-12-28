@@ -47,7 +47,9 @@ function clearNotebook(){
   $('notebook-result').classList.add('hidden');
   $('copy-notebook').textContent='Copy code';
 }
+$('use-documents').onchange=()=>$('scope-wrap').classList.toggle('hidden',!$('use-documents').checked||$('notebook-mode').checked);
 function notebookMode(){
+  $('use-documents').onchange();
   const active=$('notebook-mode').checked;
   for(const id of ['ai-model','use-notes','use-documents'])$(id).disabled=active;
   $('notebook-info').classList.toggle('hidden',!active);
@@ -75,7 +77,7 @@ $('chat-form').addEventListener('submit',async e=>{
   sending=true;renderUsage();
   try{
     const result=await api('/chats/'+chat+'/send','POST',{prompt,useNotes:!external&&$('use-notes').checked,
-      useDocuments:!external&&$('use-documents').checked,model:external?'colab':$('ai-model').value});
+      useDocuments:!external&&$('use-documents').checked,documentId:!external&&$('use-documents').checked?$('doc-scope').value||null:null,model:external?'colab':$('ai-model').value});
     if(state.chat===chat){
       clearNotebook();$('prompt').value='';
       if(result.code){
