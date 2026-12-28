@@ -21,7 +21,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.jsonc
 ```
 
-Save the randomly generated workspace token privately and paste it only in the secret prompt. Open the HTTPS `workers.dev` URL shown by deployment. The tracked D1 binding uses Wrangler's automatic provisioning; there is also an [explicit database-ID deployment path](free-edition/README.md#explicit-id-deployment-alternative). For GitHub-based Workers Builds, configure the repository root directory as **free-edition**, the Worker name as **orbit-workspace-free**, and the deploy command as **pnpm run deploy**. Apply database migrations and set the secret after first deploy.
+Save the randomly generated workspace token privately and paste it only in the secret prompt. Open the HTTPS `workers.dev` URL shown by deployment. The tracked D1 binding uses Wrangler's automatic provisioning; there is also an [explicit database-ID deployment path](free-edition/README.md#explicit-id-deployment-alternative). For GitHub-based Workers Builds, configure the repository root directory as **free-edition**, the Worker name as **orbit-workspace-free**, and the deploy command as **pnpm run deploy**. Set build variables `SKIP_DEPENDENCY_INSTALL=1` and `NODE_VERSION=24.19.0`, with build command `pnpm install --no-frozen-lockfile && pnpm test`. Apply database migrations and set the secret after first deploy.
 
 ## What is included
 

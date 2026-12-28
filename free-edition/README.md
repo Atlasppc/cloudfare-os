@@ -86,10 +86,16 @@ You can connect your GitHub fork through **Workers & Pages → Create applicatio
 - Branch: `main`
 - Worker/project name: `orbit-workspace-free` (must match the name in the tracked config)
 - Root directory: `free-edition` **not the repository root**
-- Build command: `pnpm test` (optional)
+- Build variables: `SKIP_DEPENDENCY_INSTALL=1`, `NODE_VERSION=24.19.0`
+- Build command: `pnpm install --no-frozen-lockfile && pnpm test` (explicitly installs this independent workspace rather than the upstream monorepo)
 - Deploy command: `pnpm run deploy`
 
 Check that the account is Workers Free and inspect the provisioning screen; stop at any paid upgrade. The Git build uploads the app and provisions the D1 binding. After successful first deploy, initialize the D1 schema and access token using the CLI explicit-ID method (use the existing D1 ID; do not run create again), or apply the two SQL migrations in order in a newly created database and set `WORKSPACE_TOKEN` in the deployed Worker's Settings → Variables and Secrets. Wrangler migrations are preferable for tracking migration history.
+
+### Fully hosted, 24/7 access (no keep-alive)
+A deployed Worker is available on demand at its HTTPS `workers.dev` address; no process on your laptop or server is required and no external ping service is necessary. This is not an always-running background process. Availability is subject to Cloudflare service health and the shared free allowances. If AI usage reaches its limit, wait for the daily reset rather than upgrading. Do not choose a paid plan to increase runtime limits.
+
+The dashboard-only setup can use the D1 console: after deployment, open the dedicated database identified in the Worker's Bindings tab and execute [0001_init.sql](migrations/0001_init.sql) followed by [0002_gadgets.sql](migrations/0002_gadgets.sql). This initializes a new empty database, not a restore. The SQL is idempotent, but manual execution does not register migration history; use Wrangler migrations for future managed changes. Set `WORKSPACE_TOKEN` from a secure password generator as a Worker **secret** in Settings > Variables and Secrets (43–128 random URL-safe characters using only letters, digits, underscores and hyphens); never place it in source code or build variables. In an existing Worker, verify its name matches the tracked config before enabling builds. A repository connection alone does not initialize data or authenticate users.
 
 No CI workflow in this repo automatically deploys to Cloudflare. GitHub checks test code only. The original root project is still the upstream paid-dependency configuration; **never choose the root in Cloudflare Builds for Orbit**.
 

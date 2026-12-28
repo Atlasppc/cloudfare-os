@@ -12,4 +12,4 @@ Local verification (Node 24, 28 December 2026):
 
 ## GitHub verification
 - First GitHub Actions contract job passed. The browser job stopped at dependency installation because pnpm 11 blocked the esbuild and workerd lifecycle scripts.
-- The independent workspace now explicitly permits only those two required build scripts (no blanket approval). The browser job is rerun on the corrected commit; consult Actions for its result.
+- The independent workspace now explicitly permits only those two required build scripts (no blanket approval). On corrected main commit `19229f11f7bc957897fbdb86452e0a59ed04cf0a`, both contract and Chromium browser jobs passed in [GitHub Actions run 52205214433](https://github.com/Sathyamoorthy143/cloudflare-os/actions/runs/52205214433). This is an end-to-end browser test with mocked bindings, not a live Cloudflare deployment.
