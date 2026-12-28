@@ -28,7 +28,41 @@ Use a Cloudflare account on **Workers Free** and leave it on Free. Do not activa
 
 The only runtime bindings in the tracked `wrangler.jsonc` are ASSETS, DB and AI. No Dynamic Workers, Containers, R2, KV or paid API credentials. The fixed model is `@cf/zai-org/glm-4.7-flash`, free-eligible when verified; model availability and limits can change. If it fails, check model availability and free allocation; do not upgrade just to get past an error.
 
-## Fastest deployment (Wrangler on your laptop, actual hosting on Cloudflare)
+## Recommended: GitHub Actions deployment
+
+The original fork remains the source of truth. For Sathyamoorthy143/cloudflare-os, the workflow deploys only `free-edition/` to the existing Worker `orbit-workspace-free` and its dedicated D1 database. No new repository, Cloudflare Builds subscription, VPS, or persistent local process is needed.
+
+### 1. Prepare the account once
+In Cloudflare, verify Workers Free and create the dedicated normal Worker and D1 database **only if they do not already exist**. The existing project uses both names `orbit-workspace-free`; [the production address](https://orbit-workspace-free.sk143sathyabusiness.workers.dev) is free via workers.dev. The D1 schema must be initialized before authenticated use. Apply [0001_init.sql](migrations/0001_init.sql) and [0002_gadgets.sql](migrations/0002_gadgets.sql) in order in the dedicated D1 SQL console for a new empty database. Manual execution does not register migration history; maintain a record of schema changes and back up data before future migrations.
+
+Create a Cloudflare **account API token** for **Specified Workers → orbit-workspace-free → Individual Workers Editor**. A token scoped to this Worker is preferable to account-wide Workers Scripts Edit. Do not grant account-wide D1 write, billing, DNS or administrative permissions. If deployment reports an authorization issue, inspect the actual missing permission before broadening the token. Rotate/revoke the token if compromised; do not commit it.
+
+### 2. Configure GitHub Actions
+In the existing fork under **Settings → Secrets and variables → Actions**:
+
+| Type | Name | Value |
+|---|---|---|
+| Repository secret | `CLOUDFLARE_API_TOKEN` | The scoped Cloudflare API token |
+| Repository variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
+| Repository variable | `CLOUDFLARE_D1_ID` | UUID of the existing dedicated D1 database |
+
+The workflow's deploy step receives the encrypted secret; dependency installation and tests do not. Deployment is restricted to the original fork and main branch, serializes runs, and constructs a gitignored explicit-ID Wrangler configuration to avoid auto-provisioning a different database. Initial schema changes are deliberately manual so the CI deployment credential does not need D1 write access.
+
+### 3. Deploy and retry
+Open [Deploy Free Edition to Cloudflare](https://github.com/Sathyamoorthy143/cloudflare-os/actions/workflows/free-edition-deploy.yml) in Actions, select **Run workflow**, choose `main`, and run. Future pushes to `free-edition/**` or the deployment workflow automatically redeploy. The deployment runs the local API/frontend contract tests, then uploads the Worker and its static assets. The post-deploy check verifies the actual frontend title and confirms that the API does not expose workspace data anonymously. An HTTP 503 with the specific initialization response is valid until the workspace login secret is configured; HTTP 401 is expected after setup.
+
+GitHub Actions is the primary deployment mechanism; do not enable a second Cloudflare Builds deployment for this Worker. If a build fails, inspect its logs and retry after correcting the cause. Keep the account on Workers Free rather than accepting an upgrade. For an emergency rollback, use the Worker's Deployments history, or revert a reviewed code change on main.
+
+### 4. Set your private login
+Open the dedicated Worker in Cloudflare → Settings → Variables and Secrets → Add → **Secret**. Add `WORKSPACE_TOKEN` with a new cryptographically random 43–128-character URL-safe value (letters, digits, underscores and hyphens). Save it privately in a password manager; do not share it with anyone or put it in a repository, GitHub variable or issue. It is separate from the Cloudflare deployment API token. Generate a 43-character value locally with:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Open the workers.dev URL and sign in. The workflow does not write or rotate the workspace login token. Confirm notes, tasks and gadgets persist after a refresh, and check eligible Workers AI usage using one small test message. If any free allowance is exhausted, stop and wait for the reset rather than upgrading.
+
+## Manual recovery / alternate deployment (Wrangler on your laptop, actual hosting on Cloudflare)
 
 **No local server remains running after deployment.** The laptop is only used to authenticate, upload and provision the Cloudflare app.
 
@@ -80,7 +114,7 @@ pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.json
 ```
 The config helper creates local, gitignored `wrangler.json` from the example. It refuses invalid UUIDs or overwrite. Use actual names if changed. Do not accidentally deploy a separate Worker/database.
 
-## Cloudflare dashboard + GitHub import
+## Optional alternative: Cloudflare Builds (do not combine with GitHub Actions)
 You can connect your GitHub fork through **Workers & Pages → Create application → Import a repository** (wording may vary). Use:
 - Repository: `Sathyamoorthy143/cloudflare-os`
 - Branch: `main`
@@ -97,7 +131,7 @@ A deployed Worker is available on demand at its HTTPS `workers.dev` address; no 
 
 The dashboard-only setup can use the D1 console: after deployment, open the dedicated database identified in the Worker's Bindings tab and execute [0001_init.sql](migrations/0001_init.sql) followed by [0002_gadgets.sql](migrations/0002_gadgets.sql). This initializes a new empty database, not a restore. The SQL is idempotent, but manual execution does not register migration history; use Wrangler migrations for future managed changes. Set `WORKSPACE_TOKEN` from a secure password generator as a Worker **secret** in Settings > Variables and Secrets (43–128 random URL-safe characters using only letters, digits, underscores and hyphens); never place it in source code or build variables. In an existing Worker, verify its name matches the tracked config before enabling builds. A repository connection alone does not initialize data or authenticate users.
 
-No CI workflow in this repo automatically deploys to Cloudflare. GitHub checks test code only. The original root project is still the upstream paid-dependency configuration; **never choose the root in Cloudflare Builds for Orbit**.
+The dedicated GitHub Actions deployment workflow replaces manual deployment for this fork. The separate GitHub checks workflow tests code only. The original root project is still the upstream paid-dependency configuration; **never choose the root in Cloudflare Builds for Orbit**.
 
 ## First-run verification
 1. In a signed-out window, visit `/api/state`; it must return 401 after secret initialization.
@@ -124,7 +158,7 @@ The first command runs real SQLite migrations against a D1-compatible test adapt
 GitHub Actions free-edition checks (if enabled for your fork) run contract and browser tests; they only use local mocks, not cloud resources. The existing upstream CI is separate. Test results and blockers are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Update and cleanup
-Pull updates from your fork; check tests and review migrations, then deploy from this folder only. Keep D1 backups before schema changes. There is no automatic import or restore in v1.1. For a complete app removal, back up data first, delete only the free-edition Worker and its dedicated D1 database, not upstream or unrelated resources.
+Push reviewed Free Edition updates to main; GitHub Actions tests and deploys them to the existing Worker. Review schema changes independently, and apply any required database migrations safely before deploying code that depends on them. Keep D1 backups before schema changes. There is no automatic import or restore in v1.1. For a complete app removal, back up data first, delete only the free-edition Worker and its dedicated D1 database, not upstream or unrelated resources.
 
 ## Official documentation
 - Dynamic Workers (paid): https://developers.cloudflare.com/dynamic-workers/pricing/
