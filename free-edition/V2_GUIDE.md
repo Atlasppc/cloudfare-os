@@ -66,3 +66,9 @@ For interactive reasoning, open [Orbit_Colab.ipynb](https://colab.research.googl
 In AI assistant, create a conversation, check **Use Google Colab**, type the question and select **Get code**. Paste the code into cell 3's hidden prompt. Review the proposed response and type SEND. Select **Check reply** in Orbit. If you navigated away, reopen the chat. A code allows reading one question and returning one answer within 20 minutes. A newer message invalidates it. Keep it private. No chat history, notes, documents or MCP credentials are transferred automatically. A returned answer becomes part of chat history just like other replies.
 
 This interactive option does not consume a Workers AI attempt. It never exposes the notebook as a public service. Leave the checkbox clear for regular Workers AI chat and in-app document retrieval.
+
+## GPU usage email dashboard
+
+Open the dashboard link in an Orbit GPU email to view a dated snapshot after signing in. The URL fragment contains only a timestamp, six elapsed time values and two running flags. It is a client-side report, not an authoritative balance or a command link. Reply STATUS for a fresh email.
+
+Send START COLAB, STOP COLAB, START KAGGLE or STOP KAGGLE as the first line of a reply from the configured Gmail account to itself. Timers are independent and continue until STOP. They do not control provider runtimes. Times use IST, Monday weeks and calendar months. Personal budgets per provider are 2, 10 and 40 hours. Scheduled summaries are separate from the daily Orbit task digest.
