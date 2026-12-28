@@ -42,3 +42,7 @@ summary{cursor:pointer;font-weight:600}.login{background:radial-gradient(ellipse
 .sky{right:-58px;width:100%}.hero button{font-size:12px;padding:9px 11px}
 #view-home .stats article span,#view-home .stats article small{font-size:11px}.view{gap:12px}
 }
+.chat-panel:has(#notebook-mode:checked){height:auto;min-height:720px}
+.chat-panel:has(#notebook-mode:checked) .messages{min-height:170px;max-height:360px}
+#notebook-result{background:var(--light);padding:12px;border-radius:10px;min-width:0}
+#notebook-code{margin:6px 0}#notebook-info a{color:var(--accent)}
