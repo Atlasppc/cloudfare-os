@@ -1,0 +1,310 @@
+import {parseFile,documentParts,splitDocument} from './imports.js';
+import {filterTable,headerRow,meetingFile,meetingRules,restoreTable,keyOf} from './file-chat.js';
+import {groundedTable,passages,textQuestion,groupFiles,missing} from './grounding.js';
+
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x;};
+const fmt=n=>n.toLocaleString('en-IN');
+for(const [i,art] of [...document.querySelectorAll('.art')].entries()){
+  const svg=$('landscape').content.firstElementChild.cloneNode(true);
+  for(const x of svg.querySelectorAll('[id]'))x.id+=i;
+  for(const x of svg.querySelectorAll('[clip-path],[fill]'))for(const a of ['clip-path','fill']){
+    const value=x.getAttribute(a);
+    if(value?.startsWith('url('))x.setAttribute(a,value.slice(0,-1)+i+')');
+  }
+  art.append(svg);
+}
+let active=null,sourceFile=null,raw=null,settings=null,context='',groups=[],epoch=0,busy=false,signed=false,usage;
+let toast;
+function status(message='',temporary=false){
+  clearTimeout(toast);$('status').textContent=message;
+  if(temporary)toast=setTimeout(()=>status(),5500);
+}
+function screen(id){
+  for(const key of ['login','welcome','chat'])$(key).hidden=key!==id;
+  $('tools').hidden=id==='login';
+}
+function newChat(){
+  context='';$('reset').hidden=true;$('question').value='';$('turns').replaceChildren();$('intro').hidden=false;
+}
+function clearSource(){
+  active=sourceFile=raw=settings=null;newChat();$('file').value='';
+  for(const id of ['filename','scope','privacy','guide','selection','examples','fields','column','head','sheet','warning'])$(id).replaceChildren();
+  $('values').value='';
+}
+function signIn(message=''){
+  signed=false;epoch++;groups=[];clearSource();$('documents').replaceChildren();
+  $('saved-count').textContent='From your Orbit library';$('token').value='';$('options').close();$('sources').close();
+  screen('login');status(message,!!message);
+}
+async function api(path,payload){
+  const response=await fetch('/api/'+path,payload===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(response.status===401&&path!=='login'){signIn('Sign in to continue.');throw Error('Sign in to continue.');}
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'Request failed. Try again.');
+  return data;
+}
+async function run(fn,message=''){
+  if(busy)return;
+  busy=true;const turn=epoch;
+  const controls=[...document.querySelectorAll('button:not(:disabled)')];
+  controls.forEach(b=>b.disabled=true);status(message);
+  try{await fn(turn);if(turn===epoch)status();}
+  catch(e){if(turn===epoch){if($('options').open)$('warning').textContent=e.message;else status(e.message,true);}}
+  finally{busy=false;controls.forEach(b=>b.disabled=false);}
+}
+async function refresh(){
+  const turn=epoch;
+  const data=await api('rag/sources');
+  if(turn!==epoch)return;
+  groups=groupFiles(data.documents);usage=data.usage;
+  $('saved-count').textContent=groups.length?fmt(groups.length)+' in your Orbit library':'Browse your Orbit library';
+}
+async function enter(){
+  await refresh();signed=true;screen('welcome');
+}
+$('auth').onsubmit=e=>{
+  e.preventDefault();
+  run(async()=>{const token=$('token').value;$('token').value='';await api('login',{token});await enter();},'Signing in…');
+};
+$('out').onclick=()=>run(async()=>{await api('logout',{});signIn();});
+$('new').onclick=()=>{if(active){newChat();$('question').focus();}else $('pick').click();};
+$('change').onclick=()=>{clearSource();screen('welcome');};
+$('reset').onclick=()=>{context='';$('reset').hidden=true;$('question').focus();status('Next question starts without previous filters.',true);};
+for(const close of document.querySelectorAll('.close'))close.onclick=()=>close.closest('dialog').close();
+for(const dialog of document.querySelectorAll('dialog'))dialog.oncancel=e=>{if(busy)e.preventDefault();};
+function footer(){
+  $('privacy').textContent=active.table?'Calculated from the selected rows on this device. No AI calls.':active.docId?
+    'Saved text · Workers AI can select a quote · '+Math.max(0,usage.limit-usage.used)+' AI calls left today. Direct matches work after the limit.':
+    'Local text search · Only matching passages are shown. Your file stays on this device.';
+}
+function openSource(next){
+  active=next;newChat();screen('chat');
+  $('filename').textContent=active.name;
+  $('scope').textContent=active.scope;
+  $('rules').hidden=!raw;
+  $('format').hidden=!active.table;
+  $('examples').replaceChildren();
+  const table=active.table;
+  if(table){
+    const types=table.rows[0].map(keyOf),order=types.indexOf('order');
+    const hints=order>=0?['How many orders?']:[];
+    if(types.includes('sewBal'))hints.push('Total sewing balance');
+    if(order>=0&&table.rows[1][order])hints.push('Order '+table.rows[1][order]);
+    if(!hints.length&&types.some(Boolean))hints.push('Production summary');
+    $('guide').textContent=types.some(Boolean)?'Check quantities, balances or individual orders. Ask “What about packing?” to continue with the same selection.':'Search for an exact name or value to see matching rows.';
+    for(const q of hints){const b=el('button',q);b.onclick=()=>ask(q);$('examples').append(b);}
+  }else $('guide').textContent='Use words from the document to find matching passages and their sources.';
+  $('question').placeholder=table?'Ask about the selected rows…':'Ask about the selected document…';
+  footer();$('question').focus();
+}
+$('library').onclick=()=>run(async()=>{
+  await refresh();$('documents').replaceChildren();
+  if(!groups.length)$('documents').append(el('p','No saved documents yet. Open a file from this device to start.'));
+  for(const group of groups){
+    const b=el('button',group.name,'border');
+    b.append(el('small',group.complete?group.parts[0].kind.toUpperCase()+' · '+group.count+' part(s) · '+group.parts[0].created_at.slice(0,10):'Missing parts. Reopen the original file.'));
+    b.disabled=!group.complete;
+    b.onclick=()=>{
+      $('sources').close();run(async turn=>{
+        const chunks=[];
+        for(const part of group.parts){
+          if(turn!==epoch)return;
+          const doc=await api('documents/'+part.id);
+          if(!doc.ready||doc.chunks.length!==part.chunks)throw Error('This source changed. Select it again.');
+          chunks.push(...doc.chunks.map(c=>c.body));
+        }
+        if(turn!==epoch)return;
+        const name=group.name;
+        if(group.count>1||/^Sheet: .+\n[^\n]+\n\[Row \d+\] /.test(chunks[0])){
+          const table=restoreTable(chunks);table.running=group.running;
+          openSource({name,table,scope:'Saved · '+table.name+' · '+fmt(table.rows.length-1)+' rows'+(table.running?' · RUNNING':'')});
+        }else if(meetingFile(name)&&['xlsx','csv','drive'].includes(group.parts[0].kind)){
+          throw Error('This older workbook lacks row labels. Open it locally to apply your RUNNING rules.');
+        }else openSource({name,chunks,docId:group.parts[0].id,scope:'Saved · '+chunks.length+' passages · Exact quotes'});
+      },'Opening saved source…');
+    };
+    $('documents').append(b);
+  }
+  $('sources').showModal();
+},'Loading your library…');
+
+function fields(){
+  const h=+ $('head').value;
+  const width=raw.rows.reduce((m,row)=>Math.max(m,row.length),0);
+  $('fields').replaceChildren();$('column').replaceChildren(new Option('All rows','-1'));
+  for(let i=0;i<width;i++){
+    const title=(i+1)+' · '+(String(raw.rows[h][i]||'').trim().slice(0,100)||'Unnamed');
+    const label=el('label',null,'tick'),input=el('input');input.type='checkbox';input.checked=true;
+    label.append(input,document.createTextNode(title));$('fields').append(label);
+    $('column').add(new Option(title,i));
+  }
+  $('action').value='keep';$('values').value='';$('totals').checked=$('dedup').checked=true;
+  countFields();
+}
+const checks=()=>[...$('fields').querySelectorAll('input')];
+function countFields(){$('field-count').textContent=checks().filter(x=>x.checked).length+' of '+checks().length+' fields selected';}
+function fill(r){
+  if(!$('column').querySelector('option[value="'+Number(r.field)+'"]'))throw Error('Choose a valid filter column.');
+  checks().forEach((b,i)=>b.checked=r.columns.includes(i));countFields();
+  $('column').value=r.field;$('action').value=r.omit?'omit':'keep';$('values').value=r.value;
+  $('totals').checked=r.totals;$('dedup').checked=r.duplicates;
+}
+function read(){
+  return {field:+$('column').value,value:$('values').value.trim(),omit:$('action').value==='omit',
+    totals:$('totals').checked,duplicates:$('dedup').checked,columns:checks().flatMap((b,i)=>b.checked?[i]:[])};
+}
+function apply(){
+  const rules=read(),table=filterTable(raw,+$('head').value,rules),n=table.rows.length-1;
+  if(!n)throw Error('No rows match. Review the sheet, header and filter.');
+  const c=table.counts;
+  const info=[table.name===sourceFile.name?"Local":table.name,table.running?'RUNNING':rules.field>=0?(rules.omit?'Excluding ':'Only ')+rules.value:'All statuses',fmt(n)+' rows',rules.columns.length+' fields'];
+  if(c.duplicates)info.push(fmt(c.duplicates)+' duplicates removed');
+  if(c.totals)info.push(fmt(c.totals)+' totals removed');
+  if(settings)info.push('Range '+settings.from+'–'+settings.to+(settings.more?' · Later rows excluded':''));
+  $('options').close();openSource({table,name:sourceFile.name,scope:info.join(' · ')});
+}
+function displaySettings(){
+  $('excel').hidden=!settings;
+  if(settings){
+    $('sheet').replaceChildren(...settings.tabs.map((name,i)=>new Option(name,i)));
+    $('sheet').value=settings.sheet;$('from').value=settings.from;$('to').value=settings.to;
+  }
+  $('selection').textContent=raw.name+' · '+fmt(raw.rows.length)+' source rows. Values separated by commas match exactly.';
+  $('warning').textContent='';
+}
+function config(fn){try{$('warning').textContent='';fn();}catch(e){$('warning').textContent=e.message;}}
+$('filters').onsubmit=e=>{e.preventDefault();config(()=>{
+  if(settings&&['sheet','from','to'].some(id=>+$(id).value!==settings[id]))throw Error('Read the changed range before applying rules.');
+  apply();
+});};
+$('head').onchange=fields;
+$('fields').onchange=countFields;
+for(const id of ['all','none'])$(id).onclick=()=>{checks().forEach(b=>b.checked=id==='all');countFields();};
+$('preset').onclick=()=>config(()=>fill(meetingRules(raw.rows[+$('head').value])));
+$('reuse').onclick=()=>config(()=>{
+  const saved=JSON.parse(localStorage.getItem('orbit-file-rules-v1'));
+  if(saved?.schema!==JSON.stringify([raw.rows[+$('head').value],checks().length]))throw Error('No rules saved in Orbit Documents match these headings.');
+  fill(saved.rules);
+});
+$('rules').onclick=()=>{displaySettings();$('options').showModal();};
+async function loadFile(file,range,turn){
+  const isXlsx=/\.xlsx$/i.test(file.name);
+  // Read one sheet at a time even for small workbooks.
+  let configData=null;
+  const parse=r=>parseFile(file,r,s=>{configData=s;});
+  let p;
+  try{p=await parse(range||(isXlsx?{meeting:true,to:meetingFile(file.name)?10000:5000}:undefined));}
+  catch(e){
+    if(!range&&isXlsx&&meetingFile(file.name)&&/Too much data|Choose fewer rows/.test(e.message))p=await parse({meeting:true,to:5000});
+    else throw e;
+  }
+  if(turn!==epoch)return;
+  if(!p.sheets.length&&/\.(csv|tsv|xlsx)$/i.test(file.name))throw Error('This spreadsheet has no readable rows.');
+  if(!p.sheets.length){
+    const parts=documentParts(p.text);
+    if(!parts.length)throw Error('No readable text in this file.');
+    const chunks=parts.flatMap(splitDocument);
+    openSource({name:file.name,chunks,scope:'Local · '+fmt(chunks.length)+' passages · Exact quotes'});return;
+  }
+  sourceFile=file;raw=p.sheets[0];settings=configData?{...configData,more:p.more}:null;
+  if(range){active=null;newChat();screen('welcome');}
+  displaySettings();
+  $('head').replaceChildren(...raw.rows.slice(0,100).map((r,i)=>new Option((raw.rowNumbers?.[i]??i+1)+' · '+r.filter(Boolean).slice(0,5).join(' / ').slice(0,110),i)));
+  $('head').value=headerRow(raw);fields();
+  try{
+    if(meetingFile(file.name)||raw.rows[+$('head').value].some(v=>/^current\s+status$/i.test(String(v).trim())))fill(meetingRules(raw.rows[+$('head').value]));
+    if(range)return;
+    apply();
+  }catch(e){$('warning').textContent=e.message;if(!$('options').open)$('options').showModal();}
+}
+$('options').onclose=()=>{if(!active)clearSource();};
+$('range').onclick=()=>run(turn=>loadFile(sourceFile,{sheet:+$('sheet').value,from:+$('from').value,to:+$('to').value},turn),'Reading worksheet…');
+function selectFile(file){
+  if(!file||busy||!signed)return;
+  clearSource();run(turn=>loadFile(file,null,turn),'Reading on this device…');
+}
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=()=>selectFile($('file').files[0]);
+document.ondragover=e=>{e.preventDefault();if(!$('welcome').hidden)document.body.classList.add('drag');};
+document.ondragleave=()=>document.body.classList.remove('drag');
+document.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');if(!$('welcome').hidden&&!document.querySelector('dialog[open]'))selectFile(e.dataTransfer.files[0]);};
+
+function addRows(parent,indices,table){
+  const box=el('div',null,'grid'),grid=el('table'),nav=el('div',null,'row');
+  const prev=el('button','Previous','quiet'),next=el('button','Next','quiet'),page=el('small');
+  let offset=0;
+  const render=()=>{
+    grid.replaceChildren();
+    for(const i of [0,...indices.slice(offset,offset+40)]){
+      const row=el('tr'),tag=i?'td':'th';
+      row.append(el(tag,i?table.rowNumbers[i]:'Row'));
+      for(const v of table.rows[i])row.append(el(tag,v||'—'));
+      grid.append(row);
+    }
+    page.textContent=fmt(offset+1)+'–'+fmt(Math.min(offset+40,indices.length))+' of '+fmt(indices.length);
+    prev.disabled=offset===0;next.disabled=offset+40>=indices.length;box.scrollTop=0;
+  };
+  prev.onclick=()=>{offset-=40;render();};next.onclick=()=>{offset+=40;render();};
+  box.append(grid);parent.append(box);nav.append(prev,page,next);
+  if(indices.length>40)parent.append(nav);render();
+}
+function renderTable(article,q){
+  const {table}=active,style=$('format').value;
+  const result=groundedTable(table,q,context);
+  const answer=result.message.replace(/SEW BLANCE QTY/gi,'Sewing balance').replace(/PACKED BAL QTY/gi,'Packing balance');
+  article.append(el('div',answer,'answer'));
+  if(!result.indices.length){context='';return;}
+  context=result.query;
+  if(result.query!==q.replace(/[?!]+$/,''))article.append(el('small','Using · '+result.query));
+  if(style==='short')return;
+  if(result.summary&&result.summary!==result.message)article.append(el('small',result.summary));
+  const ids=result.indices.slice(0,5).map(i=>table.rowNumbers[i]);
+  const details=el('details');
+  details.append(el('summary',table.name+' · '+(result.indices.length===1?'Row ':'Rows ')+ids.join(', ')+(result.indices.length>5?' …':'')));
+  details.ontoggle=()=>{if(details.open&&details.childElementCount===1)addRows(details,result.indices,table);};
+  details.open=style==='table';
+  article.append(details);
+}
+async function renderText(article,q,turn){
+  const query=textQuestion(q,context);
+  let result;
+  if(active.docId){
+    result=await api('rag/quote',{id:active.docId,question:query});
+    if(turn!==epoch)return;
+    if(result.usage)usage=result.usage;footer();
+  }else result={evidence:passages(active.chunks,query)};
+  if(!result.evidence.length){context='';article.append(el('div',missing,'answer'));return;}
+  context=query;
+  article.append(el('small',result.mode==='ranked'?'Selected passage':'Matching text'));
+  for(const item of result.evidence.slice(0,3)){
+    article.append(el('div',item.text,'answer'),el('small',active.name+' · Passage '+item.number));
+  }
+}
+function ask(q){
+  q=q.trim();if(!q||!active||busy)return;
+  run(async turn=>{
+    $('intro').hidden=true;$('question').value='';
+    const article=el('article');
+    article.append(el('div',q,'user'),el('strong','Orbit'));
+    $('turns').append(article);
+    while($('turns').childElementCount>16)$('turns').firstChild.remove();
+    const progress=el('small','Checking the source…');article.append(progress);
+    article.scrollIntoView({block:'start'});
+    try{
+      if(active.table)renderTable(article,q);
+      else await renderText(article,q,turn);
+    }catch(e){context='';article.append(el('div',e.message,'answer'));}
+    finally{progress.remove();}
+    if(turn!==epoch)return;
+    $('reset').hidden=!context;
+    article.scrollIntoView({block:'start'});$('question').focus({preventScroll:true});
+  });
+}
+$('composer').onsubmit=e=>{e.preventDefault();ask($('question').value);};
+$('question').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask(e.currentTarget.value);}};
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+document.addEventListener('visibilitychange',()=>{
+  if(signed&&!document.hidden)api('session').catch(()=>signIn('Sign in to continue.'));
+});
+run(async()=>{try{await enter();}catch(e){signIn(e.message==='Sign in to continue.'?'':e.message);}});

@@ -301,3 +301,30 @@ test('grounded chat restricts document, matches exact identifiers and omits hist
   assert.equal(messages.length,2);assert.match(messages[0].content,/verified/);
   assert.doesNotMatch(messages[0].content,/stale|120190/);
 });
+
+test('RAG uses one authenticated document and only returns verified source text',async()=>{
+  const f=fixture('2');
+  assert.equal((await f.req('/api/rag/sources')).status,401);
+  assert.equal((await f.req('/api/rag/quote','POST',{})).status,401);
+  await f.login();
+  const add=async text=>{
+    const id=(await f.req('/api/documents','POST',{title:'Delivery',kind:'text'})).data.id;
+    await f.req('/api/documents/'+id+'/chunks','POST',{start:0,chunks:[text]});
+    await f.req('/api/documents/'+id+'/finish','POST',{});return id;
+  };
+  const id=await add('Packing ends Friday. Sewing ends Tuesday.');
+  await add('Packing ends Sunday. Hidden unrelated text.');
+  const sources=(await f.req('/api/rag/sources')).data;
+  assert.equal(sources.documents.length,2);assert.equal(sources.notes,undefined);
+  const ask=async question=>(await f.req('/api/rag/quote','POST',{id,question})).data;
+  assert.deepEqual((await ask('Packing Sunday')).evidence,[]);
+  assert.equal(f.env.AI.calls.length,0);
+  f.env.AI.run=async(_,args)=>{assert.doesNotMatch(JSON.stringify(args),/Sunday/);return {response:'1'};};
+  const answer=await ask('Packing');
+  assert.equal(answer.mode,'ranked');assert.equal(answer.evidence[0].text,'Packing ends Friday.');
+  f.env.AI.run=async()=>({response:'Invented answer'});
+  const fallback=await ask('Sewing');
+  assert.equal(fallback.mode,'extract');assert.equal(fallback.evidence[0].text,'Sewing ends Tuesday.');
+  assert.equal((await ask('Packing')).usage.used,2);
+  assert.equal((await f.req('/api/state')).data.chats.length,0);
+});

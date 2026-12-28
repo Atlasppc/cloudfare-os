@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8f9f5"><meta name="robots" content="noindex,nofollow">
+<title>Orbit · Document chat</title>
+<link rel="stylesheet" href="/rag.css"><script type="module" src="/rag.js"></script>
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="16" stroke="currentColor" stroke-width="2"/><ellipse cx="22" cy="22" rx="22" ry="8" transform="rotate(-33 22 22)" stroke="currentColor" stroke-width="2"/><circle cx="23" cy="21" r="5" fill="currentColor"/></svg>Orbit<span>Document chat</span></div>
+<div class="tools" id="tools" hidden><button class="quiet" id="new">New chat</button><button class="border" id="out">Sign out</button></div></header>
+<main>
+<section id="login" class="gate" hidden>
+<div class="art"></div><p class="over">PRIVATE WORKSPACE</p><h1>Welcome to Orbit</h1><p>Sign in to ask questions about your files.</p>
+<form id="auth"><label for="token">Workspace access token</label><input type="password" id="token" autocomplete="current-password" placeholder="Enter your Orbit token" required><button class="primary">Sign in</button></form>
+</section>
+<section id="welcome" hidden>
+<div class="art"></div>
+<p class="over">YOUR DOCUMENTS ONLY</p><h1>What would you like to know?</h1>
+<p>Choose one source. Every answer stays connected to it.</p>
+<div class="choices">
+<button class="card" id="pick"><svg viewBox="0 0 24 24"><path d="M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 14l4-4 4 4m-4-4v8"/></svg><span>Open a file<small>Read privately on this device</small></span><b aria-hidden="true"></b></button>
+<button class="card" id="library"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16m4-15 4-1 4 15-4 1z"/></svg><span>Saved documents<small id="saved-count">From your Orbit library</small></span><b aria-hidden="true"></b></button>
+</div>
+<small>Drop a file here · XLSX up to 32 MB · CSV, TSV, text PDF, TXT, MD and JSON up to 8 MB</small>
+</section>
+<input id="file" type="file" accept=".xlsx,.csv,.tsv,.txt,.pdf,.md,.json" hidden>
+<section id="chat" hidden>
+<div class="source">
+<div class="docicon"><svg viewBox="0 0 24 24"><path d="M14 2H5v20h14V7l-5-5Zm0 0v6h5M9 12h6m-6 4h6"/></svg></div>
+<div class="grow"><strong id="filename"></strong><small id="scope"></small></div>
+<button id="rules" class="border" hidden>File rules</button><button id="change" class="quiet">Change</button>
+</div>
+<div id="thread">
+<div id="intro"><div class="art"></div><h2>Ask about this file</h2><p id="guide"></p><div id="examples"></div></div>
+<div id="turns" role="log" aria-live="polite"></div>
+</div>
+<div class="dock">
+<form id="composer">
+<textarea aria-label="Question" id="question" rows="2" placeholder="Ask about your document…" maxlength="350" required></textarea>
+<div class="toolbar"><select id="format" aria-label="Answer style"><option value="sources">Totals + sources</option><option value="table">Detailed table</option><option value="short">Short answer</option></select>
+<button type="button" class="quiet" id="reset" hidden>Clear context</button>
+<button id="send" class="primary" aria-label="Send question"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
+</form><small id="privacy"></small></div>
+</section>
+<p id="status" role="status">Opening Orbit…</p>
+</main>
+<dialog id="sources">
+<div class="top"><h2>Saved documents</h2><button class="close" aria-label="Close">×</button></div>
+<p>Choose a single saved source. File parts are grouped automatically.</p>
+<div id="documents"></div>
+</dialog>
+<dialog id="options">
+<div class="top"><h2>File rules</h2><button class="close" aria-label="Close">×</button></div>
+<p id="selection"></p>
+<form id="filters">
+<div id="excel"><label>Worksheet<select id="sheet"></select></label><div class="row"><label>First row<input type="number" min="1" max="1048576" id="from"></label><label>Last row<input type="number" min="1" max="1048576" id="to"></label><button class="border" id="range" type="button">Read range</button></div></div>
+<label>Header row<select id="head"></select></label>
+<div class="row"><button class="border" type="button" id="preset">Overall Meeting · RUNNING</button><button type="button" class="quiet" id="reuse">Use saved rules</button></div>
+<div class="row"><label>Filter column<select id="column"></select></label><label>Action<select id="action"><option value="keep">Keep only</option><option value="omit">Omit</option></select></label><label>Values<input id="values" placeholder="A, B, C" maxlength="300"></label></div>
+<label class="tick"><input id="dedup" type="checkbox">Skip exact duplicates</label>
+<label class="tick"><input id="totals" type="checkbox">Skip totals and subtotals</label>
+<details><summary id="field-count">Choose fields</summary><button class="quiet" type="button" id="all">All</button><button class="quiet" type="button" id="none">None</button><div id="fields"></div></details>
+<small>Changes start a new chat. The source file stays unchanged.</small>
+<div id="warning" role="alert"></div><button class="primary" id="apply">Apply rules</button></form>
+</dialog>
+<template id="landscape">
+<svg class="land" viewBox="0 0 360 146" aria-hidden="true">
+<defs><linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#e8aa6a"/><stop offset="1" stop-color="#fae8c9"/></linearGradient><linearGradient id="mist" x2="0.2" y2="1"><stop stop-color="#36756a"/><stop offset="1" stop-color="#a4c8b6"/></linearGradient><clipPath id="oval"><ellipse cx="180" cy="82" rx="159" ry="62"/></clipPath></defs>
+<g clip-path="url(#oval)"><circle cx="194" cy="81" r="50" fill="url(#dawn)"/>
+<path fill="#d7e4d6" d="M0 106Q64 31 123 76T242 82T360 39V150H0Z"/>
+<path fill="#a4c8b6" d="M0 62C76 32 82 107 167 94S297 16 360 80V155H0Z"/>
+<path fill="url(#mist)" d="M0 86Q66 54 118 93T238 94T360 88V156H0Z"/>
+<path fill="#22584e" d="M0 84C58 74 86 97 134 116S248 128 360 76V154H0Z"/>
+<path fill="#163f39" d="M0 119Q57 134 128 132T252 110T360 99V160H0Z"/>
+<path d="M192 95q-48 4-15 9t-4 10q-39 8 3 15t21 19h-35q23-7-4-15t6-20q39-4 8-8t20-10" fill="#fce4b7"/></g>
+<ellipse cx="180" cy="81" rx="169" ry="53" transform="rotate(-9 180 81)" fill="none" stroke="#346456" opacity=".47"/>
+<circle cx="295" cy="23" r="5" fill="#d88644"/><path d="M95 21q1 10 10 11-9 1-10 11-1-10-10-11 9-1 10-11M258 5q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7" fill="#36756a"/>
+</svg></template>
+</body></html>
