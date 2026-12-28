@@ -87,10 +87,40 @@ function resultText(r){
   if(typeof r?.choices?.[0]?.message?.content==='string')return r.choices[0].message.content.trim();
   return '';
 }
+// One short-lived capability for the latest question only. Separate signing
+// domain from sessions. No saved credentials, polling or notebook server.
+async function notebookSignature(secret,payload){
+  return b64(await crypto.subtle.sign('HMAC',await hmacKey(secret),enc.encode('orbit-notebook-v1:'+payload)));
+}
+async function notebookRequest(req,env){
+  const auth=req.headers.get('authorization')||'';
+  const match=/^Bearer (colab1\.([a-f0-9-]{36})\.(\d{1,16})\.(\d{10}))\.([-_a-zA-Z0-9]{43})$/.exec(auth);
+  if(!match||!validSecret(env.WORKSPACE_TOKEN)||Number(match[4])<=Math.floor(Date.now()/1000)||
+     !await sameSecret(match[5],await notebookSignature(env.WORKSPACE_TOKEN,match[1])))fail(401,'Invalid or expired notebook code.');
+  const [, ,chat,message]=match,b=await body(req),db=env.DB;
+  const guard="chat_id=? AND id=? AND role='user' AND id=(SELECT max(id) FROM messages WHERE chat_id=?)";
+  const args=[chat,Number(message),chat];
+  if(b.action==='read'){
+    const row=await one(db,'SELECT content FROM messages WHERE '+guard,...args);
+    if(!row)fail(409,'This question is no longer current.');
+    return json({prompt:row.content});
+  }
+  if(b.action!=='reply')fail(400,'Unknown notebook action.');
+  const answer=str(b.answer,4000,'Answer'),t=now();
+  const row=await one(db,'INSERT INTO messages(chat_id,role,content,sources,created_at) SELECT chat_id,?,?,?,? FROM messages WHERE '+guard+' RETURNING id',
+    'assistant','[Colab] '+answer,'[]',t,...args);
+  if(!row)fail(409,'Answered or superseded question.');
+  await run(db,'UPDATE chats SET updated_at=? WHERE id=?',t,chat);
+  return json({ok:true});
+}
 async function dispatch(req,env){
   const url=new URL(req.url),p=url.pathname,m=req.method,db=env.DB;
   if(p==='/mcp')return mcpDispatch(req,env,{json,body,sameSecret});
   if(!p.startsWith('/api/')&&p!=='/api')return env.ASSETS.fetch(req);
+  if(p==='/api/notebook'&&m==='POST'){
+    if(req.headers.has('origin'))enforceOrigin(req);
+    return notebookRequest(req,env);
+  }
   enforceOrigin(req);
   if(!validSecret(env.WORKSPACE_TOKEN))fail(503,'Workspace not initialized. Set a random WORKSPACE_TOKEN secret (43–128 URL-safe characters).');
   if(p==='/api/login'&&m==='POST'){
@@ -150,9 +180,17 @@ async function dispatch(req,env){
     const [,table,k,action]=route;await exists(db,table,k);
     if(action==='send'&&table==='chats'&&m==='POST'){
       const b=await body(req),prompt=str(b.prompt,1500,'Message');
-      const model=b.model??MODEL;if(!MODELS.some(x=>x.id===model))fail(400,'Model is not on the Free Edition allowlist.');
+      const model=b.model??MODEL;if(model!=='colab'&&!MODELS.some(x=>x.id===model))fail(400,'Model is not on the Free Edition allowlist.');
       const count=Number((await one(db,'SELECT count(*) AS n FROM messages WHERE chat_id=?',k)).n);
       if(count>=98)fail(409,'Conversation limit reached. Create a new conversation.');
+      if(model==='colab'){
+        if(b.useNotes||b.useDocuments)fail(400,'Only the current question can be shared.');
+        const t=now();
+        const row=await one(db,"INSERT INTO messages(chat_id,role,content,sources,created_at) VALUES(?,'user',?,'[]',?) RETURNING id",k,prompt,t);
+        await run(db,'UPDATE chats SET updated_at=? WHERE id=?',t,k);
+        const payload=['colab1',k,row.id,Math.floor(Date.now()/1000)+1200].join('.');
+        return json({code:payload+'.'+await notebookSignature(env.WORKSPACE_TOKEN,payload)});
+      }
       const history=(await all(db,'SELECT role,content FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 4',k)).reverse().map(x=>({role:x.role,content:x.content.slice(0,800)}));
       const notes=b.useNotes===true?findNotes(await all(db,'SELECT id,title,body FROM notes LIMIT 100'),prompt):[];
       const docs=b.useDocuments===true?await searchDocuments(db,prompt,3):[];
