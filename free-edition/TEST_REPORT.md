@@ -13,3 +13,7 @@ Local verification (Node 24, 28 December 2026):
 ## GitHub verification
 - First GitHub Actions contract job passed. The browser job stopped at dependency installation because pnpm 11 blocked the esbuild and workerd lifecycle scripts.
 - The independent workspace now explicitly permits only those two required build scripts (no blanket approval). On corrected main commit `19229f11f7bc957897fbdb86452e0a59ed04cf0a`, both contract and Chromium browser jobs passed in [GitHub Actions run 52205214433](https://github.com/Sathyamoorthy143/cloudflare-os/actions/runs/52205214433). This is an end-to-end browser test with mocked bindings, not a live Cloudflare deployment.
+
+## Cloudflare setup (28 December 2026)
+- The dedicated Worker and D1 database were provisioned on the owner's verified Workers Free account. Both migrations were executed in the D1 console; six application tables were verified. Manual SQL initialization does not track migration filenames.
+- An account-owned Individual Workers Editor API token was scoped to the dedicated Worker and stored as an encrypted GitHub Actions repository secret. The account and existing D1 IDs are repository variables. The workflow checks the live public frontend and anonymous API response after deployment; authenticated data and live Workers AI still require the private workspace login secret.
