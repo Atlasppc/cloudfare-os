@@ -113,8 +113,88 @@ async function notebookRequest(req,env){
   await run(db,'UPDATE chats SET updated_at=? WHERE id=?',t,chat);
   return json({ok:true});
 }
+// Interactive Colab handoff. Client and notebook have different bearer scopes.
+// The client can submit one text job. Only the paired notebook can read it.
+const studioModels=['deepseek-r1:14b','qwen3.5:9b','qwen3:1.7b','qwen3-coder:30b','qwen3.6:27b'];
+const studioHash=async key=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(key))),b=>b.toString(16).padStart(2,'0')).join('');
+const studioExists=db=>one(db,"SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='orbit_studio'");
+async function studioSettings(req,env){
+  const db=env.DB;
+  if(req.method==='GET'){
+    const row=await studioExists(db)&&await one(db,'SELECT model FROM orbit_studio WHERE slot=1');
+    return json({model:row?.model||null});
+  }
+  if(req.method!=='POST')fail(405,'POST required.');
+  const b=await body(req);
+  if(b.action==='revoke'){
+    if(await studioExists(db))await run(db,'DELETE FROM orbit_studio WHERE slot=1');
+    return json({model:null});
+  }
+  const [client,notebook,model,...rest]=String(b.pair||'').trim().split('.');
+  // Model names contain dots, so encode the model by its allowlist index.
+  if(b.action!=='pair'||rest.length||!/^\d$/.test(model)||!studioModels[model]||client===notebook||
+     ![client,notebook].every(x=>/^[a-f0-9]{64}$/.test(x)))fail(400,'Paste the pairing code from the Colab API cell.');
+  await run(db,'CREATE TABLE IF NOT EXISTS orbit_studio(slot INTEGER PRIMARY KEY CHECK(slot=1),client TEXT NOT NULL,notebook TEXT NOT NULL,model TEXT NOT NULL,job TEXT,request TEXT,answer TEXT,expires INTEGER)');
+  await run(db,'INSERT OR REPLACE INTO orbit_studio(slot,client,notebook,model) VALUES(1,?,?,?)',client,notebook,studioModels[model]);
+  return json({model:studioModels[model]});
+}
+async function studioApi(req,env,path){
+  if(req.headers.has('origin')&&req.headers.get('origin')!==new URL(req.url).origin)fail(403,'Forbidden origin.');
+  const db=env.DB,notebook=path==='/api/v1/notebook';
+  const key=(req.headers.get('authorization')||'').match(/^Bearer (orb_(?:sk|nb)_[\w-]{43})$/)?.[1];
+  if(!key||!key.startsWith(notebook?'orb_nb_':'orb_sk_'))fail(401,'Use the appropriate Studio bearer key.');
+  const row=await studioExists(db)&&await one(db,'SELECT client,notebook,model FROM orbit_studio WHERE slot=1');
+  const hash=await studioHash(key);
+  if(!row||!await sameSecret(hash,notebook?row.notebook:row.client))fail(401,'Invalid or unpaired Studio key.');
+  const model=row.model;
+  if(path==='/api/v1/models'&&req.method==='GET')return json({object:'list',data:[{id:model,object:'model',created:0,owned_by:'orbit-colab'}]});
+  if(req.method!=='POST')fail(405,'Unsupported method.');
+  const b=await body(req);
+  if(notebook){
+    if(b.action==='read'){
+      const current=await one(db,'SELECT job,request,expires FROM orbit_studio WHERE slot=1 AND notebook=? AND answer IS NULL AND expires>?',hash,Date.now());
+      return json(current?{job:current.job,expires:current.expires,...JSON.parse(current.request)}:{job:null});
+    }
+    if(!['answer','decline'].includes(b.action)||typeof b.job!=='string')fail(400,'Invalid job.');
+    const answer=b.action==='decline'?{declined:true}:{content:str(b.content,5000,'Answer'),finish_reason:b.finish_reason==='length'?'length':'stop'};
+    if(!await one(db,'UPDATE orbit_studio SET request=NULL,answer=? WHERE slot=1 AND notebook=? AND job=? AND expires>? AND answer IS NULL RETURNING slot',JSON.stringify(answer),hash,b.job,Date.now()))fail(409,'Question closed or expired.');
+    return json({ok:true});
+  }
+  if(path!=='/api/v1/chat/completions')fail(404,'Unknown Studio route.');
+  if(b.model!==model||b.stream===true||b.tools||b.functions||b.n&&b.n!==1)fail(400,'Use the paired model with one non-streaming text completion and no tools.');
+  if(!Array.isArray(b.messages)||!b.messages.length||b.messages.length>16||b.messages.at(-1)?.role!=='user')fail(400,'End with a user message.');
+  const messages=b.messages.map(m=>{
+    if(!['user','assistant','system'].includes(m?.role))fail(400,'Unsupported role.');
+    return {role:m.role,content:str(m.content,4000,'Content')};
+  });
+  if(messages.reduce((sum,m)=>sum+m.content.length,0)>6000)fail(400,'Limit messages to 6,000 characters total.');
+  const max_tokens=b.max_completion_tokens??b.max_tokens??1024,temperature=b.temperature??0.3;
+  if(!Number.isInteger(max_tokens)||max_tokens<1||max_tokens>1600||!Number.isFinite(temperature)||temperature<0||temperature>2)fail(400,'Use 1–1600 output tokens and temperature 0–2.');
+  const job='chatcmpl-'+id(),created=Date.now(),expires=created+90000;
+  const request=JSON.stringify({model,messages,max_tokens,temperature});
+  if(!await one(db,'UPDATE orbit_studio SET job=?,request=?,answer=NULL,expires=? WHERE slot=1 AND client=? AND model=? AND (job IS NULL OR expires<=?) RETURNING slot',job,request,expires,hash,model,created))fail(409,'Studio is busy or the pairing changed.');
+  try{
+    while(Date.now()<expires&&!req.signal.aborted){
+      await new Promise(resolve=>setTimeout(resolve,2200));
+      const result=await one(db,'SELECT answer FROM orbit_studio WHERE slot=1 AND job=?',job);
+      if(!result)fail(409,'Pairing changed.');
+      if(!result.answer)continue;
+      const answer=JSON.parse(result.answer);
+      if(answer.declined)fail(403,'Request declined in Colab.');
+      return json({id:job,object:'chat.completion',created:Math.floor(created/1000),model,choices:[{index:0,message:{role:'assistant',content:answer.content},finish_reason:answer.finish_reason}]});
+    }
+    fail(504,'No reviewed reply within 90 seconds. Start the model before sending a request.');
+  }finally{
+    await run(db,'UPDATE orbit_studio SET job=NULL,request=NULL,answer=NULL,expires=NULL WHERE slot=1 AND job=?',job);
+  }
+}
+async function scheduledJobs(env){
+  if(await studioExists(env.DB))await run(env.DB,'UPDATE orbit_studio SET job=NULL,request=NULL,answer=NULL,expires=NULL WHERE expires<=?',Date.now());
+  return dailyAutomation(env);
+}
 async function dispatch(req,env){
   const url=new URL(req.url),p=url.pathname,m=req.method,db=env.DB;
+  if(p.startsWith('/api/v1/'))return studioApi(req,env,p);
   if(p==='/mcp')return mcpDispatch(req,env,{json,body,sameSecret});
   if(!p.startsWith('/api/')&&p!=='/api')return env.ASSETS.fetch(req);
   if(p==='/api/notebook'&&m==='POST'){
@@ -129,6 +209,7 @@ async function dispatch(req,env){
     return json({ok:true},200,{'Set-Cookie':cookie(req,await newSession(env.WORKSPACE_TOKEN),TTL)});
   }
   if(!await authorized(req,env))fail(401,'Sign in required.');
+  if(p==='/api/studio')return studioSettings(req,env);
   if(p.startsWith('/api/documents')||p.startsWith('/api/automation')||p==='/api/plus'||p==='/api/restore/item'){const extra=await plusDispatch(req,env,{json,fail,body,str,cap,sameSecret});if(extra)return extra;}
   if(p==='/api/logout'&&m==='POST')return json({ok:true},200,{'Set-Cookie':cookie(req,'',0)});
   if(p==='/api/session'&&m==='GET')return json({ok:true,usage:await usage(env)});
@@ -238,7 +319,7 @@ async function dispatch(req,env){
   }
   fail(404,'Unknown route.');
 }
-export default {async scheduled(_event,env,ctx){ctx.waitUntil(dailyAutomation(env));},async fetch(req,env){
+export default {async scheduled(_event,env,ctx){ctx.waitUntil(scheduledJobs(env));},async fetch(req,env){
   try{return await dispatch(req,env);}
   catch(e){if(e instanceof HttpError)return json({error:e.message},e.status);if(e instanceof GadgetError)return json({error:e.message},400);return json({error:'Workspace request failed. Verify database migrations and Cloudflare limits.'},500);}
 }};
