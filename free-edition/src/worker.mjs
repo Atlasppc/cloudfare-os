@@ -99,7 +99,7 @@ async function dispatch(req,env){
     return json({ok:true},200,{'Set-Cookie':cookie(req,await newSession(env.WORKSPACE_TOKEN),TTL)});
   }
   if(!await authorized(req,env))fail(401,'Sign in required.');
-  if(p.startsWith('/api/documents')||p.startsWith('/api/automation')||p==='/api/plus'||p==='/api/restore/item'){const extra=await plusDispatch(req,env,{json,fail,body,str,cap});if(extra)return extra;}
+  if(p.startsWith('/api/documents')||p.startsWith('/api/automation')||p==='/api/plus'||p==='/api/restore/item'){const extra=await plusDispatch(req,env,{json,fail,body,str,cap,sameSecret});if(extra)return extra;}
   if(p==='/api/logout'&&m==='POST')return json({ok:true},200,{'Set-Cookie':cookie(req,'',0)});
   if(p==='/api/session'&&m==='GET')return json({ok:true,usage:await usage(env)});
   if(p==='/api/state'&&m==='GET'){

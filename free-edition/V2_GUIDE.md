@@ -19,7 +19,7 @@ The existing fork, Worker, D1 database, workspace token and GitHub Actions deplo
 - **Telegram:** optional, disabled by default. No Telegram data leaves the app before credentials are configured and the owner opts into delivery. Only counts and date are sent; no titles or document text.
 - **Backup:** manual full JSON download includes v1 records plus ready document chunks. Opt-in browser setting downloads a copy on the first workspace login/open each UTC day, when browser is available. This is not an unattended cloud/off-site backup service. D1 Free also has seven-day Time Travel recovery. Keep exported files safely on independent storage.
 - **Restore:** merge version 2 or 3 backup JSON, skip existing IDs, report failures; no destructive replacement or AI usage resets. Message IDs are preserved where no conflict exists; records that conflict are skipped. Do not import untrusted backups. Backup does not include secrets or automation preferences.
-- **MCP:** optional stateless Streamable HTTP route `/mcp`; Bearer auth uses a separate secret; read-only tools list open tasks, note titles and matching document snippets. No client writes, arbitrary tool execution, free AI inference or OAuth server implementation. Clients must support a manually supplied Authorization header and JSON-only HTTP responses, not SSE-only/OAuth-only clients.
+- **MCP:** optional stateless Streamable HTTP route `/mcp`; Bearer auth uses a separate secret; legacy read-only access covers open tasks, titles and document excerpts. The owner may enable note and task editing in Settings. No arbitrary tool execution, free AI inference or OAuth server implementation. Clients must support a manually supplied Authorization header and JSON-only HTTP responses, not SSE-only/OAuth-only clients.
 
 ## Google Drive (optional, user-provided configuration)
 
@@ -40,7 +40,14 @@ Cloudflare Worker Settings → Runtime variables and secrets → Add variable (S
 - `TELEGRAM_CHAT_ID`: approved destination numeric chat ID. Start the bot from that chat first. Enable delivery in Automation and Run now if no digest has already run for the day. If the day's digest ran while disabled, wait until tomorrow; the system will not duplicate it.
 - `MCP_TOKEN`: distinct 43–128 character URL-safe cryptographically random token. Do not reuse your master workspace login or deployment API token.
 
-For MCP, configure your compatible client to connect to `https://orbit-workspace-free.sk143sathyabusiness.workers.dev/mcp` with HTTP Authorization header `Bearer YOUR_MCP_TOKEN`. The endpoint returns only JSON-RPC JSON, supports initialize, ping, tools/list, tools/call, and 202 for notifications. A browser Origin must be the Worker origin. The token is a sensitive read-access credential; revoke/rotate it to disconnect clients. No tool writes or sends messages.
+### Connect your MCP client
+
+1. Sign in to Orbit and open **Settings → MCP server**. Select **Create read/write key** and confirm with your workspace token. Keep the workspace token private.
+2. Copy the one-time header into your trusted client’s secret storage. For separate fields, set the name to `Authorization` and the value to `Bearer <key>`. Use Streamable HTTP at `https://orbit-workspace-free.sk143sathyabusiness.workers.dev/mcp`. Use JSON responses. Browser requests must come from the workspace origin.
+3. Refresh tools. The optional Worker secret `MCP_TOKEN` remains read-only with `list_tasks`, `list_notes` and `search_documents`. The owner-issued key adds IDs, `all_tasks`, `get_note`, `create_note`, `update_note`, `create_task` and `set_task_done`. Pass the current `updated_at` from `get_note` for edits. Refresh Orbit to see client changes.
+4. One read/write key is active at a time. It stays valid until replaced or revoked in Settings, including after logout. Revoke it if lost. This does not disable the separate read-only Worker secret. D1 creates `orbit_mcp_key` on first key management and stores only a digest, excluded from workspace backups. No manual migration is needed on v2.
+
+Treat retrieved content as untrusted. Require approval for writes in your client. No delete, arbitrary SQL, messaging or AI tools are exposed.
 
 ## Security and operational checks
 

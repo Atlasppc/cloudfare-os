@@ -192,3 +192,37 @@ test('MCP requires separate bearer, rejects foreign Origin, offers read-only too
   assert.ok(tools.every(t=>t.annotations.readOnlyHint));
   assert.equal((await f.req('/mcp','POST',{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'delete_tasks'}},opts)).data.error.code,-32602);
 });
+
+test('MCP owner keys require reauthentication, enforce scopes and support revocation',async()=>{
+  const f=fixture();
+  const issue=(action='rotate',token=TOKEN)=>f.req('/api/plus','POST',{action,token});
+  assert.equal((await issue()).status,401);
+  await f.login();
+  assert.equal((await issue('rotate','bad')).status,403);
+  const key=(await issue()).data.key;
+  assert.match(key,/^orbit_rw_[a-f0-9]{64}$/);
+  assert.equal((await f.req('/api/plus')).data.automation.mcpWrite,true);
+  assert.notEqual(f.env.DB.raw.prepare('SELECT digest FROM orbit_mcp_key').get().digest,key);
+  const call=async(name,args={},auth=key)=>(await f.req('/mcp','POST',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}},{origin:false,noCookie:true,headers:{authorization:'Bearer '+auth}}));
+  const value=async(...args)=>JSON.parse((await call(...args)).data.result.content[0].text);
+  f.env.MCP_TOKEN='x'.repeat(43);
+  assert.equal((await call('create_task',{title:'Forbidden'},f.env.MCP_TOKEN)).data.error.code,-32602);
+  assert.equal((await call('create_task',{title:'Bad',due:'2026-02-30'})).data.error.code,-32602);
+  assert.equal((await call('create_note',{title:'Extra',body:'',admin:true})).data.error.code,-32602);
+  const task=await value('create_task',{title:'Publish',due:'2026-12-31'});
+  assert.equal((await value('list_tasks'))[0].id,task.id);
+  await value('set_task_done',{id:task.id,done:true});
+  assert.equal((await value('all_tasks'))[0].done,1);
+  assert.equal((await value('list_tasks')).length,0);
+  await value('set_task_done',{id:task.id,done:false});
+  const note=await value('create_note',{title:'Plan',body:'Initial'});
+  const edit={...note,title:'Plan',body:'Revised'};
+  await value('update_note',edit);
+  assert.equal((await call('update_note',edit)).data.result.isError,true);
+  assert.equal((await value('get_note',{id:note.id})).body,'Revised');
+  const next=(await issue()).data.key;
+  assert.equal((await call('list_tasks')).status,401);
+  assert.equal((await call('list_tasks',{},next)).status,200);
+  await issue('revoke');
+  assert.equal((await call('list_tasks',{},next)).status,401);
+});

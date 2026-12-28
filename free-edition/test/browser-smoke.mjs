@@ -74,6 +74,11 @@ try{
     await page.locator('#document-file').setInputFiles({name:'Reference.pdf',mimeType:'application/pdf',buffer:samplePDF()});
     await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('Orbit PDF test',{exact:false}).waitFor();
     await page.locator('button[data-view="automation"]').click();await page.locator('#automation-run').click();await page.locator('#auto-history').getByText('recorded',{exact:true}).waitFor();
+    await page.locator('button[data-view="settings"]').click();
+    await page.locator("#issue-key").click();await page.locator("#owner-proof").fill(env.WORKSPACE_TOKEN);await page.locator("#confirm-key").click();
+    await page.locator("#key-result:not(.hidden)").waitFor();assert.match(await page.locator("#key-value").inputValue(),/^Authorization: Bearer orbit_rw_/);
+    await page.locator("#revoke-key").click();await page.locator("#owner-proof").fill(env.WORKSPACE_TOKEN);await page.locator("#confirm-key").click();
+    await page.locator("#revoke-key.hidden").waitFor({state:"attached"});assert.equal(await page.locator("#key-value").inputValue(),"");
     await page.locator('button[data-view="settings"]').click();const download=page.waitForEvent('download');await page.locator('#backup-run').click();const file=await download;assert.match(file.suggestedFilename(),/orbit-backup/);
     await page.locator('button[data-view="home"]').click();
     await page.waitForFunction(()=>document.querySelector('#usage-count').textContent==='1/5');
