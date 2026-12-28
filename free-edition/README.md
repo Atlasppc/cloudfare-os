@@ -184,3 +184,15 @@ Use **Choose columns and filter rows** to edit the preset, or apply it manually 
 In **Ask your spreadsheet**, try “How many orders?”, “Total sewing balance for buyer 55UK”, “Order 12019” or “Sewing pending for order 12019”. Choose totals with source rows, a paginated table, or a short answer. Local chat uses a bounded set of question patterns and computes over the current selection. Balances keep the sign in the workbook. Pending sums positive differences between PO and completed quantities per row and reports skipped missing pairs. Check skipped counts before using totals.
 
 The local conversation uses no model calls. Only **Save to knowledge library** uploads the filtered preview to D1. For tables saved with rules, select a saved part and **Chat with rows** to reload the group. All parts must be present. Older library copies remain as originally imported. In **AI assistant**, enable indexed documents and select a specific document or part for a focused question. AI uses up to three matching excerpts per request, with fresh context each time. Use spreadsheet chat for complete totals. Search is lexical and does not train a model.
+
+## Private document chat at /rag
+
+Open **/rag** on the deployed Worker or select **Open private document chat** from Documents. Use the existing Orbit access token. This view uses the same owner session and permissions as the full workspace. Keep the token private. The page has no general assistant, web search, tasks or notebook connections.
+
+- **Open a file** reads on the current device. No file upload or chat history is stored by this page. For Overall Meeting, check the selected sheet, heading, displayed range and filter counts. Use File rules to adjust the selection or apply settings previously saved in Documents. Numeric questions work on the selected rows only.
+- **Saved documents** loads a single source from the authenticated library. Named table groups require all parts. Reopen older, unstructured meeting files locally to use the row rules. The saved table reflects the rules used when it was indexed.
+- Try **Sewing balance for buyer 55UK**, followed by **What about packing?**. The second question reuses the buyer and balance measure. Clear context starts a new subject. A new chat clears visible turns while retaining the file. Change clears the active source.
+- Spreadsheet calculations support production terms and exact filters. Other tables support literal row lookups. Text retrieval matches significant words within the same passage. For saved text, the Worker can use one existing daily AI attempt to select among verified passages. Only the original excerpt is returned. If AI is unavailable or the allowance is exhausted, direct excerpts remain available. Local files use no AI quota.
+- No answer means no supported match in this selection. Review the selected range, try exact words or simplify the question. Inspect source rows before relying on totals. An answer may omit missing numeric values, which are counted as skipped.
+
+No new bindings, database migrations or subscription changes are required.
