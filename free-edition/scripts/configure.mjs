@@ -1,6 +1,9 @@
 import fs from 'node:fs';
-const [id, name = 'orbit-workspace-free', dbName = 'orbit-workspace-free'] = process.argv.slice(2);
-if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id ?? '') ||
+const args = process.argv.slice(2);
+// pnpm 11 forwards the optional argument separator to scripts.
+if (args[0] === '--') args.shift();
+const [id, name = 'orbit-workspace-free', dbName = 'orbit-workspace-free'] = args;
+if (args.length > 3 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id ?? '') ||
     !/^[a-z][a-z0-9-]{2,62}$/.test(name) || !/^[a-z][a-z0-9_-]{2,62}$/.test(dbName)) {
   console.error('Usage: pnpm run config -- YOUR_D1_UUID [worker-name] [database-name]');
   process.exit(1);
