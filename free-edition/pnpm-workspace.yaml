@@ -1,3 +1,9 @@
 # Independent workspace; deliberately excluded from the upstream packages/* release pipeline.
 packages:
   - '.'
+
+# pnpm 11 blocks unapproved dependency lifecycle scripts. Wrangler's
+# native bundler and runtime require these two package-specific scripts.
+allowBuilds:
+  esbuild: true
+  workerd: true

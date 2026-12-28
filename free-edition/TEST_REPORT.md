@@ -9,3 +9,7 @@ Local verification (Node 24, 28 December 2026):
 - Real browser smoke test is included. The local execution host does not have a working Chromium binary; a previous attempt failed at browser launch. GitHub Actions can run the browser test if workflow access and runner installation are available. Do not claim a passed live browser test until it runs.
 - Cloudflare Wrangler cloud deployment and Workers AI live inference have not been tested against the owner's account. Free-tier eligibility follows documented service requirements, not measured live billing or guarantees. Check target account plan, D1 migrations, API, browser, model availability and usage after deployment.
 - Original monorepo packages were not modified or rebuilt. This edition is independent; upstream CI remains unchanged.
+
+## GitHub verification
+- First GitHub Actions contract job passed. The browser job stopped at dependency installation because pnpm 11 blocked the esbuild and workerd lifecycle scripts.
+- The independent workspace now explicitly permits only those two required build scripts (no blanket approval). The browser job is rerun on the corrected commit; consult Actions for its result.
