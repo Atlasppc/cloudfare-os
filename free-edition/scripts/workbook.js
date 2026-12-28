@@ -65,15 +65,17 @@ async function extract(buffer,range){
     const path=a.Target?.startsWith('/')?a.Target.slice(1):'xl/'+a.Target;
     if(/^xl\/worksheets\/[^/]+\.xml$/.test(path)&&index.has(path))links.set(a.Id,path);
   });
+  let date1904=false;
   await scan('xl/workbook.xml',4,(tag,a)=>{
+    if(tag==='workbookPr')date1904=['1','true'].includes(a.date1904);
     const path=links.get(a['r:id']);
     if(tag==='sheet'&&path)tabs.push({path,name:(a.name||'Sheet').slice(0,80),hidden:a.state==='hidden'||a.state==='veryHidden'});
   });
   if(!tabs.length)reject('No supported worksheet data found.');
   const visible=tabs.filter(x=>!x.hidden);
   const small=visible.length>0&&visible.length<=20&&visible.reduce((n,x)=>n+index.get(x.path).raw,0)<=12*MB;
-  const sheet=range?.sheet??(small?-1:Math.max(0,tabs.findIndex(x=>!x.hidden)));
-  const from=range?.from??1,to=range?.to??5000;
+  const sheet=range?.sheet??(small&&!range?.meeting?-1:Math.max(0,tabs.findIndex(x=>!x.hidden)));
+  const from=range?.from??1,to=range?.to??(range?.meeting?10000:5000);
   if(![from,to,sheet].every(Number.isInteger)||sheet< -1||sheet>=tabs.length||from<1||to<from||to>1048576||to-from>=10000)reject('Select 1 to 10,000 consecutive Excel rows.');
   const selection=sheet===-1?visible:[tabs[sheet]];
   const settings={tabs:tabs.map(t=>t.name+(t.hidden?' (hidden)':'')),sheet,from,to};
@@ -83,7 +85,7 @@ async function extract(buffer,range){
   let cells=0,chars=0,more=false,rowsRead=0;
   for(const tab of selection){
     let r=0,row=null,col=-1,type='',part='',text='',inside=false,inCell=false;
-    const rows=[];
+    const rows=[],rowNumbers=[];
     await scan(tab.path,128,(tag,a)=>{
       if(tag==='row'){
         r=a.r?Number(a.r):r+1;
@@ -105,11 +107,11 @@ async function extract(buffer,range){
           refs.get(i).push([row,col]);row[col]='';
         }else row[col]=text;
       }else if(tag==='row'&&row){
-        if(row.length){if(++rowsRead>20000)reject('Select one sheet or a smaller row range.');rows.push(row);}
+        if(row.length){if(++rowsRead>20000)reject('Select one sheet or a smaller row range.');rows.push(row);rowNumbers.push(r);}
         row=null;
       }
     });
-    if(rows.length)sheets.push({name:tab.name,rows});
+    if(rows.length)sheets.push({name:tab.name,rows,rowNumbers,date1904});
   }
   if(refs.size){
     let i=-1,active=false,capture=false,text='';
