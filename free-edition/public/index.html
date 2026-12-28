@@ -128,6 +128,16 @@
       <article class="panel"><h2>Recent runs</h2><div id="auto-history" class="list"></div></article>
     </section>
     <section id="view-settings" class="view hidden">
+      <article class="panel form">
+        <h2>Colab Studio API</h2><p id="studio-status" role="status"></p>
+        <small>OpenAI-compatible base URL</small><code id="studio-base"></code>
+        <p>Run the API setup cell in <a href="https://colab.research.google.com/github/Sathyamoorthy143/cloudflare-os/blob/main/free-edition/notebooks/Orbit_Colab.ipynb" target="_blank" rel="noopener noreferrer">your Colab notebook</a>. Paste its pairing code here. Keep the bearer key in your client.</p>
+        <form class="form" id="studio-form">
+          <label for="studio-code">Pairing code</label><input id="studio-code" autocomplete="off" required maxlength="132" placeholder="Paste the code from cell 5">
+          <div class="action-row"><button class="primary" id="studio-pair">Pair notebook</button><button type="button" class="danger hidden" id="studio-revoke">Revoke access</button></div>
+        </form>
+        <small>Text only, one request at a time. Approve each question in Colab within 90 seconds. Pending text is temporarily held in D1.</small>
+      </article>
       <article class="panel form"><h2>MCP server</h2>
         <p id="mcp-status" role="status"></p><code id="mcp-url"></code>
         <p class="muted">A read/write key lets a trusted client search document excerpts, read and edit notes, and manage tasks. It cannot delete records. Use Streamable HTTP with an Authorization header.</p>
