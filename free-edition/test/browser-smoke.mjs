@@ -63,7 +63,7 @@ try{
     await page.locator('#document-file').setInputFiles({name:'Production.csv',mimeType:'text/csv',buffer:Buffer.from('Product,Plan,Actual\nA,100,75\nB,200,180')});
     await page.locator('#doc-parse').click();await page.locator('#import-preview').getByText('Sheet: Production.csv',{exact:false}).waitFor();
     await page.locator('#doc-save').click();await page.locator('#documents-list').getByText('Production.csv',{exact:false}).waitFor();
-    await page.locator('#doc-search').fill('Product');await page.locator('#doc-search-form button').click();await page.locator('#doc-results').getByText('Production.csv',{exact:false}).waitFor();
+    await page.locator('#doc-search').fill('Product');await page.locator('#doc-search-form button').click();await page.locator('#doc-results strong').getByText('Production.csv · chunk 1',{exact:true}).waitFor();
     await page.locator('button[data-view="dashboard"]').click();
     await page.locator('#dashboard-plan').selectOption('1');await page.locator('#dashboard-actual').selectOption('2');await page.locator('#dashboard-calculate').click();
     assert.equal(await page.locator('#dash-gap').textContent(),'45');
