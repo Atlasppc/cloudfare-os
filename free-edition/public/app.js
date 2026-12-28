@@ -6,7 +6,7 @@ const state={notes:[],tasks:[],chats:[],gadgets:[],usage:{used:0,limit:5},chat:n
 let sending=false,noticeTimer;
 function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;}
 function notice(message,error=false){const n=$('notice');n.textContent=message;n.classList.toggle('is-error',error);n.classList.remove('hidden');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.classList.add('hidden'),8000);}
-function signIn(message=''){clearNotebook();$('notebook-mode').checked=false;notebookMode();workspace.classList.add('hidden');login.classList.remove('hidden');$('login-error').textContent=message;state.notes=[];state.tasks=[];state.chats=[];state.gadgets=[];state.messages=[];gadgetUI.reset();plusUI.reset();state.chat=null;state.note=null;$('messages').replaceChildren();$('notes-list').replaceChildren();$('tasks-list').replaceChildren();$('note-title').value='';$('note-body').value='';$('prompt').value='';}
+function signIn(message=''){$('gpu-report').replaceChildren();clearNotebook();$('notebook-mode').checked=false;notebookMode();workspace.classList.add('hidden');login.classList.remove('hidden');$('login-error').textContent=message;state.notes=[];state.tasks=[];state.chats=[];state.gadgets=[];state.messages=[];gadgetUI.reset();plusUI.reset();state.chat=null;state.note=null;$('messages').replaceChildren();$('notes-list').replaceChildren();$('tasks-list').replaceChildren();$('note-title').value='';$('note-body').value='';$('prompt').value='';}
 async function api(path,method='GET',payload){
   const opts={method,credentials:'same-origin',headers:{}};
   if(payload!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(payload);}
@@ -33,7 +33,7 @@ function renderMessages(){const p=$('messages');p.replaceChildren();const c=stat
   for(const m of state.messages){const b=el('div','message '+m.role);b.append(el('div','role',m.role==='assistant'?'Orbit AI':'You'),el('div','',m.content));let sources=[];try{sources=JSON.parse(m.sources||'[]');}catch{}if(sources.length)b.append(el('div','sources',(sources.some(x=>x.kind==='document')?'Retrieved context: ':'Notes used: ')+sources.map(x=>x.title+(x.chunk?' (chunk '+x.chunk+')':'')).join(', ')));p.append(b);}p.scrollTop=p.scrollHeight;renderUsage();}
 async function selectChat(id){if(id!==state.chat)clearNotebook();state.chat=id;state.messages=[];renderChats();renderMessages();const data=await api('/chats/'+id);if(state.chat===id){state.messages=data.messages;renderMessages();}}
 async function load(){const data=await api('/state');Object.assign(state,data);$('note-count').textContent=state.notes.length;$('task-count').textContent=state.tasks.filter(t=>!t.done).length;$('gadget-count').textContent=state.gadgets.length;gadgetUI.refresh();renderUsage();renderChats();renderNotes();taskRows($('recent-tasks'),state.tasks.filter(t=>!t.done).slice(0,4),false);taskRows($('tasks-list'),state.tasks,true);}
-async function enter(){login.classList.add('hidden');workspace.classList.remove('hidden');show('home');await load();await plusUI.onEnter();}
+async function enter(){login.classList.add('hidden');workspace.classList.remove('hidden');show('home');await load();await plusUI.onEnter();showGpuReport();}
 $('login-form').addEventListener('submit',async(e)=>{e.preventDefault();$('login-error').textContent='';const b=e.target.querySelector('button');b.disabled=true;try{await api('/login','POST',{token:$('token').value});$('token').value='';await enter();}catch(err){signIn(err.message);}finally{b.disabled=false;}});
 $('logout').addEventListener('click',async()=>{try{await api('/logout','POST',{});signIn();}catch(e){notice(e.message,true);}});
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
@@ -97,3 +97,37 @@ $('export').addEventListener('click',()=>plusUI.backup().catch(e=>notice(e.messa
 const gadgetUI=connectGadgets({state,api,notice,load,el,button,empty});
 const plusUI=connectPlus({state,api,notice,load,el,button,empty,show});
 (async()=>{try{await api('/session');await enter();}catch(e){signIn(e.message==='Sign in required.'?'':e.message);}})();
+
+// Email links carry a snapshot of elapsed seconds in the fragment. Never
+// interpret these numbers as commands, provider balances or billing data.
+function showGpuReport(){
+  const card=$('gpu-report');
+  card.replaceChildren();card.classList.add('hidden');
+  if(!location.hash.startsWith('#gpu/')||workspace.classList.contains('hidden'))return;
+  show('automation');
+  card.classList.remove('hidden');
+  const fields=location.hash.slice(5).split('/');
+  if(fields.length!==9||fields.some(x=>!/^\d{1,10}$/.test(x))||![fields[4],fields[8]].every(x=>/^[01]$/.test(x))){
+    card.append(el('p','error','Invalid report link. Reply STATUS to your latest usage email.'));return;
+  }
+  const numbers=fields.map(Number);
+  const timestamp=new Date(numbers[0]*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+  card.append(el('p','eyebrow','EMAIL SNAPSHOT · '+timestamp+' IST'),el('h2','','GPU usage · personal budgets'));
+  const grid=el('div','split');
+  for(const [name,start] of [['Colab',1],['Kaggle',5]]){
+    const section=el('div','gpu-section');
+    section.append(el('h2','',name+(numbers[start+3]?' · Running at report time':' · Stopped')));
+    ['Today','Week from Monday','Month'].forEach((label,i)=>{
+      const seconds=numbers[start+i],hours=[2,10,40][i],pct=seconds/(36*hours);
+      const line=el('div','gpu-line');
+      line.append(el('span','',label),el('strong','',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60%60)+'m / '+hours+'h'));
+      const bar=el('progress',pct>=100?'over':pct>=80?'warn':'');
+      bar.max=100;bar.value=Math.min(100,pct);
+      bar.setAttribute('aria-label',name+' '+label);
+      section.append(line,bar);
+    });
+    grid.append(section);
+  }
+  card.append(grid,el('p','muted','Based on your START and STOP emails. These are personal timers, not provider quotas. Reply STATUS for a new snapshot.'));
+}
+window.addEventListener('hashchange',showGpuReport);
