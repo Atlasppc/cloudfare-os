@@ -1,0 +1,25 @@
+{
+  "name": "orbit-workspace-free",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node test/browser-smoke.mjs",
+    "config": "node scripts/configure.mjs",
+    "dev": "wrangler dev --config wrangler.jsonc",
+    "deploy": "wrangler deploy --config wrangler.jsonc",
+    "db:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
+    "db:remote": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc",
+    "deploy:manual": "wrangler deploy --config wrangler.json",
+    "db:remote:manual": "wrangler d1 migrations apply DB --remote --config wrangler.json"
+  },
+  "devDependencies": {
+    "wrangler": "4.167.0",
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.17.0"
+}

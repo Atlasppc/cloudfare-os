@@ -1,0 +1,132 @@
+# Orbit Workspace — Cloudflare OS Free Edition
+**Deployable, reduced-scope, Cloudflare-native personal AI workspace in this fork.**
+
+[Original Cloudflare OS](https://github.com/cloudflare/cloudflare-os) uses Dynamic Workers to execute AI-generated gadgets in isolated sandboxes. Its backend has a `worker_loaders` binding, which requires Workers Paid. This independent edition is outside the upstream monorepo's packages/* build/release pipeline. The original source is preserved, but the free edition never loads or executes arbitrary generated programs.
+
+## What works in the Free Edition
+
+| Area | Implementation |
+|---|---|
+| Hosting | Normal Workers + Static Assets, HTTPS via workers.dev |
+| Authentication | Private single-user access token; signed HttpOnly session; origin validation |
+| Database | One D1 database, prepared SQL, two migrations |
+| AI assistant | Persistent conversations; fixed free-eligible Workers AI model; optional saved-note context |
+| Knowledge | Notes, text search, edit, delete, bounded lexical retrieval |
+| Tasks | Create, complete, delete, due dates |
+| Gadgets | Editable tables, checklists, mind maps, KPI dashboards and documents |
+| AI gadget generation | Strict, bounded JSON for predefined gadget types; no code execution; shares chat quota |
+| Backups | Workspace JSON export and individual gadget export |
+| UI | Responsive desktop/mobile shell, usage meter, note and gadget editors |
+| Tests | Node SQLite-backed request tests; optional Playwright browser test with mock bindings |
+
+**Not included:** unrestricted original Gadgets/Blueprints runtime, autonomous external tools, third-party Gatekeepers/OAuth plugins, MCP servers, multi-user sharing, live web research, full NotebookLM-style ingestion/RAG, and original OS scheduling. These need separate investigation or a paid dependency. A local document stores plain text; a data table does not execute formulas. AI suggestions are not factual data sources.
+
+## Cost and limits (read before deploying)
+As of December 2026 the free plan includes ordinary Workers, D1 and an eligible Workers AI allowance. Workers Free currently allows 100,000 requests/day and 10 ms CPU per invocation. D1 Free includes 5 GB total storage, 5M rows read/day and 100K rows written/day. Workers AI has 10,000 neurons/day included for eligible models, account-wide. The application independently caps AI attempts to 5/day (configurable 1–10), chat output to 512 completion tokens and gadget output to 768 completion tokens. These are conservative controls, **not a neuron budget or a hard billing firewall on a paid account**. Other apps share the account's allowances.
+
+Use a Cloudflare account on **Workers Free** and leave it on Free. Do not activate paid Workers, credits, paid models, R2, paid add-ons or the official OS installer. If a free limit is exhausted, requests may fail until reset. The app never automatically upgrades or falls back to a paid provider. Do not expect any external free-tier plan to remain unchanged forever.
+
+The only runtime bindings in the tracked `wrangler.jsonc` are ASSETS, DB and AI. No Dynamic Workers, Containers, R2, KV or paid API credentials. The fixed model is `@cf/zai-org/glm-4.7-flash`, free-eligible when verified; model availability and limits can change. If it fails, check model availability and free allocation; do not upgrade just to get past an error.
+
+## Fastest deployment (Wrangler on your laptop, actual hosting on Cloudflare)
+
+**No local server remains running after deployment.** The laptop is only used to authenticate, upload and provision the Cloudflare app.
+
+### 1. Install tools and check account
+Install Git, Node.js 24 LTS and pnpm 11.17.0 (the project declares its package manager). If your Node distribution provides Corepack, run `corepack enable`; otherwise install pnpm using https://pnpm.io/installation. In PowerShell:
+
+```powershell
+git clone https://github.com/Sathyamoorthy143/cloudflare-os.git
+cd cloudflare-os\free-edition
+pnpm install --no-frozen-lockfile
+pnpm test
+pnpm exec wrangler login
+pnpm exec wrangler whoami
+```
+
+Confirm the account is Workers Free in https://dash.cloudflare.com. Keep it on Free. Review `wrangler.jsonc` before creating resources; change the Worker and database name if the default names conflict with existing unrelated resources.
+
+### 2. Deploy and provision database
+```powershell
+pnpm run deploy
+pnpm run db:remote
+```
+
+The tracked configuration intentionally omits D1's account-specific database ID. Current Wrangler can auto-provision D1 on deploy; it may write the resolved ID into your local config. Verify the Worker and D1 database names and account before confirming any prompts. The migration command applies both `0001_init.sql` and `0002_gadgets.sql`; schema is not automatically created per request.
+
+If the second command cannot resolve the database ID, copy the created database UUID from the D1 dashboard and follow the explicit-ID alternative below.
+
+### 3. Initialize your private token
+Generate a new cryptographically random 43-character URL-safe token (this is a master login token, NOT a Cloudflare API key):
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Save it in a password manager; do not commit it or post it in an issue/chat. Set it as a Worker secret at the interactive prompt:
+```powershell
+pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.jsonc
+```
+The API fails closed until this is configured. Open the HTTPS workers.dev URL printed during deployment and sign in. A custom domain is optional and not required for free hosting.
+
+### Explicit-ID deployment alternative
+If automatic provisioning is unavailable, create D1 manually (or reuse ONLY the database created for this app):
+```powershell
+pnpm exec wrangler d1 create orbit-workspace-free
+pnpm run config -- YOUR_DATABASE_UUID orbit-workspace-free orbit-workspace-free
+pnpm run db:remote:manual
+pnpm run deploy:manual
+pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.json
+```
+The config helper creates local, gitignored `wrangler.json` from the example. It refuses invalid UUIDs or overwrite. Use actual names if changed. Do not accidentally deploy a separate Worker/database.
+
+## Cloudflare dashboard + GitHub import
+You can connect your GitHub fork through **Workers & Pages → Create application → Import a repository** (wording may vary). Use:
+- Repository: `Sathyamoorthy143/cloudflare-os`
+- Branch: `main`
+- Worker/project name: `orbit-workspace-free` (must match the name in the tracked config)
+- Root directory: `free-edition` **not the repository root**
+- Build command: `pnpm test` (optional)
+- Deploy command: `pnpm run deploy`
+
+Check that the account is Workers Free and inspect the provisioning screen; stop at any paid upgrade. The Git build uploads the app and provisions the D1 binding. After successful first deploy, initialize the D1 schema and access token using the CLI explicit-ID method (use the existing D1 ID; do not run create again), or apply the two SQL migrations in order in a newly created database and set `WORKSPACE_TOKEN` in the deployed Worker's Settings → Variables and Secrets. Wrangler migrations are preferable for tracking migration history.
+
+No CI workflow in this repo automatically deploys to Cloudflare. GitHub checks test code only. The original root project is still the upstream paid-dependency configuration; **never choose the root in Cloudflare Builds for Orbit**.
+
+## First-run verification
+1. In a signed-out window, visit `/api/state`; it must return 401 after secret initialization.
+2. Sign in, create a note and task, refresh; both must persist.
+3. Open Gadget studio. Create a manual table, mind map and KPI dashboard. Edit/save; reload and reopen.
+4. Use the AI assistant and optionally include relevant notes. Confirm the source names and quota increment.
+5. Create an AI gadget. Check that resulting structured data is editable, never executable. Validate generated numbers independently; a failed or invalid AI attempt still consumes one attempt, and it is never retried.
+6. Export the workspace. Keep the JSON file private.
+7. Check Workers, D1 and Workers AI metrics in your dashboard. Confirm plan stays Free. The free-plan label describes the edition, not a live account billing check.
+
+## Security and data
+Single-user only. Use a random token, HTTPS and optionally an additional Cloudflare Access policy. Sessions expire after 8 hours; sign-out clears the browser cookie, while token rotation invalidates all outstanding signatures. No shared accounts, arbitrary code or resource credentials. A public endpoint can still consume free requests if abused; Cloudflare protections and limits are not a promise of uptime.
+
+Search across manually entered notes is lexical, not vector RAG. The model receives conversation context and, if explicitly selected, relevant note excerpts. Do not store or send regulated, corporate, trust or confidential data without proper authorization and service review. JSON export includes potentially sensitive data. This software is not independently security audited or production-certified.
+
+## Development and tests
+```sh
+pnpm test
+pnpm exec playwright install chromium
+pnpm run test:browser
+```
+The first command runs real SQLite migrations against a D1-compatible test adapter; Workers AI is mocked. Browser smoke test uses a localhost-only HTTP adapter and tests login, note/task/gadget changes, persistence, chat and responsive width. Neither test deploys anything or calls paid APIs. Use the deployed URL to verify actual D1, Workers AI, Workers CPU and account limits.
+
+GitHub Actions free-edition checks (if enabled for your fork) run contract and browser tests; they only use local mocks, not cloud resources. The existing upstream CI is separate. Test results and blockers are in [TEST_REPORT.md](TEST_REPORT.md).
+
+## Update and cleanup
+Pull updates from your fork; check tests and review migrations, then deploy from this folder only. Keep D1 backups before schema changes. There is no automatic import or restore in v1.1. For a complete app removal, back up data first, delete only the free-edition Worker and its dedicated D1 database, not upstream or unrelated resources.
+
+## Official documentation
+- Dynamic Workers (paid): https://developers.cloudflare.com/dynamic-workers/pricing/
+- Auto-provisioning: https://developers.cloudflare.com/changelog/post/2025-10-24-automatic-resource-provisioning/
+- Workers limits: https://developers.cloudflare.com/workers/platform/limits/
+- D1 pricing: https://developers.cloudflare.com/d1/platform/pricing/
+- Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- Model documentation: https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
+- Static assets bindings: https://developers.cloudflare.com/workers/static-assets/binding/
+
+Orbit Workspace is an independent fork add-on, not an official Cloudflare product or a full Cloudflare OS port.

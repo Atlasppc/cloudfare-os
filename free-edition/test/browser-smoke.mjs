@@ -1,0 +1,73 @@
+// Optional browser test using a local HTTP adapter and mock Workers AI/D1.
+// Run with installed playwright and Chromium; no account or network required.
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import worker from '../src/worker.mjs';
+const require=createRequire(import.meta.url),{chromium}=require('playwright');
+const db=new DatabaseSync(':memory:');
+db.exec('PRAGMA foreign_keys=ON');db.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../migrations/0002_gadgets.sql',import.meta.url),'utf8'));
+function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)??null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}}
+const env={WORKSPACE_TOKEN:'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',DAILY_AI_CALLS:'5',
+  DB:{prepare:prepared,async batch(stmts){db.exec('BEGIN');try{for(const s of stmts)await s.run();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}},
+  AI:{async run(){return {choices:[{message:{content:'Your sample project plan: define goals, assign actions, review results.'}}]};}},
+  ASSETS:{async fetch(req){const file=({'/':'index.html','/index.html':'index.html','/app.js':'app.js','/gadgets.js':'gadgets.js','/style.css':'style.css'})[new URL(req.url).pathname];if(!file)return new Response('Not found',{status:404});const type=file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html';return new Response(readFileSync(new URL('../public/'+file,import.meta.url)),{headers:{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"}});}}
+};
+let server;
+try{
+  server=http.createServer(async(req,res)=>{const chunks=[];for await (const c of req)chunks.push(c);const r=new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:['GET','HEAD'].includes(req.method)?undefined:Buffer.concat(chunks)});const out=await worker.fetch(r,env);res.writeHead(out.status,Object.fromEntries(out.headers));res.end(Buffer.from(await out.arrayBuffer()));});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950}});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    page.on('dialog',d=>d.type()==='prompt'?d.accept('Operations planning'):d.accept());
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.locator('#login:not(.hidden)').waitFor();
+    await page.locator('#token').fill(env.WORKSPACE_TOKEN);
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.locator('#workspace:not(.hidden)').waitFor();
+    await page.getByRole('button',{name:'Knowledge',exact:false}).click();
+    await page.locator('#note-title').fill('Sewing reference');
+    await page.locator('#note-body').fill('PPC baseline 1000');
+    await page.getByRole('button',{name:'Save note'}).click();
+    await page.locator('#notes-list').getByText('Sewing reference').waitFor();
+    await page.locator('button[data-view="tasks"]').click();
+    await page.locator('#task-title').fill('Publish daily report');
+    await page.getByRole('button',{name:'+ Add task'}).click();
+    await page.locator('#tasks-list').getByText('Publish daily report').waitFor();
+    await page.locator('button[data-view="gadgets"]').click();
+    await page.locator('#gadget-type').selectOption('document');
+    await page.locator('#gadget-name').fill('Test document');
+    await page.getByRole('button',{name:'Create template'}).click();
+    await page.locator('#gadget-edit-form:not(.hidden)').waitFor();
+    await page.locator('.g-document').fill('Persisted sample document');
+    await page.getByRole('button',{name:'Save gadget'}).click();
+    await page.getByText('Gadget saved.',{exact:true}).waitFor();
+    await page.reload();await page.locator('#workspace:not(.hidden)').waitFor();
+    await page.locator('button[data-view="gadgets"]').click();
+    await page.locator('#gadget-list').getByText('Test document',{exact:false}).click();
+    await page.waitForFunction(()=>document.querySelector('.g-document')?.value==='Persisted sample document');
+    await page.locator('button[data-view="chat"]').click();
+    await page.locator('#new-chat').click();
+    await page.locator('#chat-title').getByText('Operations planning').waitFor();
+    await page.locator('#prompt').fill('Help with sewing reference');
+    await page.locator('#use-notes').check();
+    await page.locator('#send').click();
+    await page.getByText('Your sample project plan:',{exact:false}).waitFor();
+    await page.getByText('Notes used: Sewing reference',{exact:true}).waitFor();
+    await page.locator('button[data-view="home"]').click();
+    await page.waitForFunction(()=>document.querySelector('#usage-count').textContent==='1/5');
+    assert.equal(await page.locator('#note-count').textContent(),'1');
+    assert.equal(await page.locator('#task-count').textContent(),'1');
+    if(process.env.SCREENSHOT_DIR)await page.screenshot({path:process.env.SCREENSHOT_DIR+'/desktop.png',fullPage:true});
+    await page.setViewportSize({width:390,height:844});
+    if(process.env.SCREENSHOT_DIR)await page.screenshot({path:process.env.SCREENSHOT_DIR+'/mobile.png',fullPage:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+    await page.locator('#logout').click();await page.locator('#login:not(.hidden)').waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('PASS: real Chromium login, notes, tasks, chat, note sources, usage dashboard, mobile width and logout (mock cloud bindings).');
+  }finally{await browser.close();}
+}finally{if(server)await new Promise(resolve=>server.close(resolve));db.close();}

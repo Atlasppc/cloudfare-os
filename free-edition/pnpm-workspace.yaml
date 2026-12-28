@@ -1,0 +1,3 @@
+# Independent workspace; deliberately excluded from the upstream packages/* release pipeline.
+packages:
+  - '.'

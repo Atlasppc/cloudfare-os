@@ -1,0 +1,50 @@
+name: Free Edition checks
+on:
+  push:
+    paths:
+      - 'free-edition/**'
+      - '.github/workflows/free-edition-checks.yml'
+  pull_request:
+    paths:
+      - 'free-edition/**'
+      - '.github/workflows/free-edition-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: free-edition
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - name: API and frontend contract checks
+        run: node --test test/*.test.mjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: free-edition
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - name: Enable the project package manager
+        run: corepack enable
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Install test browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Local end-to-end browser test (mock cloud bindings)
+        run: pnpm run test:browser

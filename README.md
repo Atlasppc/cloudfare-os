@@ -1,3 +1,36 @@
+# Cloudflare OS — Free Edition fork
+
+This fork contains two deliberately separate projects:
+
+- **[Orbit Workspace (Free Edition)](free-edition/README.md)** — a reduced-scope AI workspace designed for Cloudflare Workers Free, D1 Free and eligible Workers AI models. No VPS, local hosting, Dynamic Workers, Containers or external paid AI API is required.
+- **Upstream Cloudflare OS** — preserved below and in the original packages. Its dynamic code sandbox relies on the paid Dynamic Workers `worker_loaders` binding. Do not deploy the upstream root if your goal is zero subscription.
+
+## Deploy the Free Edition to Cloudflare
+
+Use **only** the `free-edition/` directory. Verify your account is on **Workers Free**; never accept an upgrade or enable paid AI credits. Free-tier quotas and model availability apply, and future terms are not guaranteed forever.
+
+```powershell
+git clone https://github.com/Sathyamoorthy143/cloudflare-os.git
+cd cloudflare-os\free-edition
+pnpm install --no-frozen-lockfile
+pnpm test
+pnpm exec wrangler login
+pnpm run deploy
+pnpm run db:remote
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+pnpm exec wrangler secret put WORKSPACE_TOKEN --config wrangler.jsonc
+```
+
+Save the randomly generated workspace token privately and paste it only in the secret prompt. Open the HTTPS `workers.dev` URL shown by deployment. The tracked D1 binding uses Wrangler's automatic provisioning; there is also an [explicit database-ID deployment path](free-edition/README.md#explicit-id-deployment-alternative). For GitHub-based Workers Builds, configure the repository root directory as **free-edition**, the Worker name as **orbit-workspace-free**, and the deploy command as **pnpm run deploy**. Apply database migrations and set the secret after first deploy.
+
+## What is included
+
+AI chats, searchable knowledge notes, tasks, overview, editable tables, checklists, mind maps, KPI dashboards, plain-text documents, safe AI-generated structured gadgets, and JSON exports. AI generation is limited to validated predefined data shapes, not executed code. Authentication is single-user, and there is a supplementary daily AI attempt cap. This is **not a complete port** of the original OS: arbitrary gadgets, Gatekeepers, multi-user collaboration and autonomous external integrations are intentionally not implemented. No actual paid-plan upgrade or cloud deployment is performed by this commit.
+
+See [the Free Edition installation guide](free-edition/README.md) and [verification report](free-edition/TEST_REPORT.md). The original upstream README follows for reference; its deployment flow is separate from the free edition.
+
+---
+
 # Cloudflare OS: An AI productivity environment
 
 Cloudflare OS is an "operating system" for AI productivity originally developed for use inside Cloudflare. A large portion of Cloudflare's workforce -- from engineering to sales and everything in between -- uses Cloudflare OS every day to help them do their jobs.
@@ -249,3 +282,4 @@ Cloudflare OS has far too many open source dependencies to list here. But, we'd 
 * [CodeMirror](https://codemirror.net/) provides our code editor UI and operational transform implementation for synchronizing real-time edits.
 * [isomorphic-git](https://isomorphic-git.org/) lets the Context Library sync documents from external git servers.
 * [Vite](https://vite.dev/), which makes the development loop so pleasant.
+

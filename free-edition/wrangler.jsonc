@@ -1,0 +1,31 @@
+{
+  "name": "orbit-workspace-free",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-27",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orbit-workspace-free",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "DAILY_AI_CALLS": "5"
+  },
+  "observability": {
+    "enabled": false
+  }
+}

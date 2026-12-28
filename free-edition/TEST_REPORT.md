@@ -1,0 +1,11 @@
+# Free Edition verification
+
+Local verification (Node 24, 28 December 2026):
+- **14/14 automated tests passed.**
+- Node syntax validation for backend, gadget schemas, frontend modules, config utility and browser smoke test.
+- Actual SQL migrations executed against in-memory SQLite, D1 API shape simulated, AI responses mocked; verified authentication, origin checks, session invalidation, notes, tasks, chat history, opt-in context, gadget create/edit/delete/export, strict gadget schema, rejected arbitrary code types, shared AI quota, concurrent reservations, failure accounting and config/frontend contracts.
+- Config test verifies exactly the ordinary ASSETS, DB and AI bindings and no Dynamic Workers / Containers / R2 / KV / service / queue bindings.
+- Frontend test verifies unique HTML IDs and every referenced element exists, script files exist, no innerHTML or eval, same-origin API paths.
+- Real browser smoke test is included. The local execution host does not have a working Chromium binary; a previous attempt failed at browser launch. GitHub Actions can run the browser test if workflow access and runner installation are available. Do not claim a passed live browser test until it runs.
+- Cloudflare Wrangler cloud deployment and Workers AI live inference have not been tested against the owner's account. Free-tier eligibility follows documented service requirements, not measured live billing or guarantees. Check target account plan, D1 migrations, API, browser, model availability and usage after deployment.
+- Original monorepo packages were not modified or rebuilt. This edition is independent; upstream CI remains unchanged.
