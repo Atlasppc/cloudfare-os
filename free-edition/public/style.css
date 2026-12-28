@@ -50,3 +50,29 @@ summary{cursor:pointer;font-weight:600}.login{background:radial-gradient(ellipse
 .gpu-line{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0 5px;font-size:13px}
 .gpu-section progress{display:block;width:100%;height:11px;accent-color:var(--accent)}
 .gpu-section progress.warn{accent-color:#bd750a}.gpu-section progress.over{accent-color:#bb3742}
+
+/* Workbook rules and local conversation */
+.rule-box{min-width:0;border:1px solid #c7dfd5;border-radius:13px;padding:14px;background:#f7fbf9;margin:0}
+.rule-box legend{font-size:15px;font-weight:700;padding:0 6px}
+.rule-box details{margin:10px 0}
+.rule-filters,#rule-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}
+.rule-box label,#scope-wrap{min-width:0;overflow-wrap:anywhere}
+.rule-box select,#scope-wrap select{display:block;width:100%;max-width:100%;text-overflow:ellipsis}
+#rule-columns{max-height:245px;overflow:auto;padding:10px;background:white;border:1px solid var(--line);border-radius:10px}
+#rule-columns input{flex:none}
+#rule-report{color:#265846;font-size:13px}
+#file-chat{min-width:0;border-color:#bddbd0;background:linear-gradient(155deg,#fbfffd,#fff 65%)}
+#file-chat small,#file-chat h2,#import-title{overflow-wrap:anywhere}
+#file-chat .eyebrow{color:#28735d;margin:0 0 4px}
+#file-transcript{display:flex;flex-direction:column;gap:10px;max-height:510px;overflow:auto}
+#file-suggestions{margin-top:10px}
+#reply-format{width:auto;max-width:100%}
+#file-form{margin-bottom:8px}
+#file-transcript details{white-space:normal;margin-top:8px}
+.file-table{overflow:auto;max-height:310px;margin:8px 0;background:white}
+.file-table table{width:max-content;font-size:12px;white-space:nowrap;border-collapse:collapse}
+.file-table th,.file-table td{padding:6px 10px;border:1px solid var(--line);max-width:280px;overflow-wrap:anywhere;white-space:normal}
+.file-table th{position:sticky;top:0;background:#e4f1ea}
+.file-table tr:nth-child(even){background:#f7faf9}
+#file-source{max-width:100%}
+@media(max-width:600px){#file-chat .inline-form{display:grid;grid-template-columns:minmax(0,1fr) auto}#file-chat .message{max-width:100%}#file-chat{padding:10px}#file-chat .panel-head{flex-wrap:wrap}}
