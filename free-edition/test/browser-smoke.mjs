@@ -98,6 +98,11 @@ try{
     await page.setViewportSize({width:390,height:844});
     if(process.env.SCREENSHOT_DIR)await page.screenshot({path:process.env.SCREENSHOT_DIR+'/mobile.png',fullPage:true});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+    // Verify the email snapshot on mobile before signing out.
+    await page.evaluate(()=>location.hash='gpu/1798430400/3600/7200/7500/1/0/0/0/0');
+    await page.locator('#gpu-report').getByText('Colab · Running at report time').waitFor();
+    assert.equal(await page.locator('#gpu-report progress').count(),6);
+    await page.evaluate(()=>location.hash='');
     await page.locator('#logout').click();await page.locator('#login:not(.hidden)').waitFor();
     assert.deepEqual(errors,[]);
     console.log('PASS: real Chromium login, notes, tasks, chat, note sources, usage dashboard, mobile width and logout (mock cloud bindings).');

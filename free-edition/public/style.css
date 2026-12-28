@@ -46,3 +46,7 @@ summary{cursor:pointer;font-weight:600}.login{background:radial-gradient(ellipse
 .chat-panel:has(#notebook-mode:checked) .messages{min-height:170px;max-height:360px}
 #notebook-result{background:var(--light);padding:12px;border-radius:10px;min-width:0}
 #notebook-code{margin:6px 0}#notebook-info a{color:var(--accent)}
+#gpu-report .split{margin:18px 0}.gpu-section{background:var(--bg);border-radius:14px;padding:18px}
+.gpu-line{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0 5px;font-size:13px}
+.gpu-section progress{display:block;width:100%;height:11px;accent-color:var(--accent)}
+.gpu-section progress.warn{accent-color:#bd750a}.gpu-section progress.over{accent-color:#bb3742}
