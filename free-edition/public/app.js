@@ -6,7 +6,7 @@ const state={notes:[],tasks:[],chats:[],gadgets:[],usage:{used:0,limit:5},chat:n
 let sending=false,noticeTimer;
 function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;}
 function notice(message,error=false){const n=$('notice');n.textContent=message;n.classList.toggle('is-error',error);n.classList.remove('hidden');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.classList.add('hidden'),8000);}
-function signIn(message=''){$('gpu-report').replaceChildren();clearNotebook();$('notebook-mode').checked=false;notebookMode();workspace.classList.add('hidden');login.classList.remove('hidden');$('login-error').textContent=message;state.notes=[];state.tasks=[];state.chats=[];state.gadgets=[];state.messages=[];gadgetUI.reset();plusUI.reset();state.chat=null;state.note=null;$('messages').replaceChildren();$('notes-list').replaceChildren();$('tasks-list').replaceChildren();$('note-title').value='';$('note-body').value='';$('prompt').value='';}
+function signIn(message=''){$('studio-code').value='';$('gpu-report').replaceChildren();clearNotebook();$('notebook-mode').checked=false;notebookMode();workspace.classList.add('hidden');login.classList.remove('hidden');$('login-error').textContent=message;state.notes=[];state.tasks=[];state.chats=[];state.gadgets=[];state.messages=[];gadgetUI.reset();plusUI.reset();state.chat=null;state.note=null;$('messages').replaceChildren();$('notes-list').replaceChildren();$('tasks-list').replaceChildren();$('note-title').value='';$('note-body').value='';$('prompt').value='';}
 async function api(path,method='GET',payload){
   const opts={method,credentials:'same-origin',headers:{}};
   if(payload!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(payload);}
@@ -15,7 +15,7 @@ async function api(path,method='GET',payload){
   if(!response.ok){if(response.status===401&&path!=='/login')signIn('Session expired. Sign in again.');throw Error(data.error||'Request failed.');}return data;
 }
 $('today').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'long'});
-function show(view){if(view!=='settings')plusUI.clearKey();state.view=view;for(const item of document.querySelectorAll('.view'))item.classList.toggle('hidden',item.id!=='view-'+view);for(const item of document.querySelectorAll('[data-view]'))item.classList.toggle('active',item.dataset.view===view);$('page-title').textContent={home:'Overview',chat:'AI assistant',notes:'Knowledge',tasks:'Tasks',gadgets:'Gadget studio',documents:'Documents',dashboard:'Analytics',automation:'Automation',settings:'Backup & integrations'}[view];if(['documents','automation','settings'].includes(view))plusUI.refresh().catch(e=>notice(e.message,true));}
+function show(view){if(view==='settings')studioState().catch(e=>notice(e.message,true));if(view!=='settings')plusUI.clearKey();state.view=view;for(const item of document.querySelectorAll('.view'))item.classList.toggle('hidden',item.id!=='view-'+view);for(const item of document.querySelectorAll('[data-view]'))item.classList.toggle('active',item.dataset.view===view);$('page-title').textContent={home:'Overview',chat:'AI assistant',notes:'Knowledge',tasks:'Tasks',gadgets:'Gadget studio',documents:'Documents',dashboard:'Analytics',automation:'Automation',settings:'Backup & integrations'}[view];if(['documents','automation','settings'].includes(view))plusUI.refresh().catch(e=>notice(e.message,true));}
 function empty(parent,text){parent.replaceChildren(el('p','empty',text));}
 function date(s){return s?new Date(s).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'';}
 function renderUsage(){const {used,limit}=state.usage;$('side-usage').textContent=used+' / '+limit;$('meter-fill').style.width=Math.min(100,used/limit*100)+'%';$('usage-count').textContent=used+'/'+limit;const external=$('notebook-mode').checked;
@@ -131,3 +131,21 @@ function showGpuReport(){
   card.append(grid,el('p','muted','Based on your START and STOP emails. These are personal timers, not provider quotas. Reply STATUS for a new snapshot.'));
 }
 window.addEventListener('hashchange',showGpuReport);
+
+async function studioState(payload){
+  const data=await api('/studio',payload?'POST':'GET',payload);
+  $('studio-base').textContent=location.origin+'/api/v1';
+  $('studio-status').textContent=data.model?'Paired model · '+data.model+' · Run cell 6 for each request.':'No API key paired.';
+  $('studio-revoke').classList.toggle('hidden',!data.model);
+  $('studio-pair').textContent=data.model?'Replace pairing':'Pair notebook';
+}
+$('studio-form').onsubmit=async e=>{
+  e.preventDefault();
+  if(!confirm('Pair only your own notebook. This replaces previous Studio keys and allows this notebook to receive API requests.'))return;
+  try{await studioState({action:'pair',pair:$('studio-code').value});$('studio-code').value='';notice('Studio paired. Run the verification cell in Colab.');}
+  catch(err){notice(err.message,true);}
+};
+$('studio-revoke').onclick=async()=>{
+  if(!confirm('Revoke Studio access and cancel any pending request?'))return;
+  try{await studioState({action:'revoke'});notice('Studio access revoked.');}catch(err){notice(err.message,true);}
+};
