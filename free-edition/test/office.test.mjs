@@ -57,3 +57,15 @@ test('Office UI is branded and legacy pages blocked',async()=>{
  assert.equal((await call('/mcp')).status,404);assert.equal((await call('/studio.html')).status,404);
  assert.equal((await call('/analytics.js')).status,200);
 });
+test('one-time authorized administrator setup closes permanently once created',async()=>{
+  db.exec('DELETE FROM office_sessions; DELETE FROM office_docs; DELETE FROM office_users; DELETE FROM office_audit; DELETE FROM office_rate;');
+  assert.equal((await call('/office-setup')).status,200);
+  assert.equal((await call('/api/office/setup',{code:'x'.repeat(43),salt,proof})).status,403);
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.OFFICE_PASSWORD_PEPPER),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const code=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode('bootstrap:v1:ppc_user'))).toString('base64url');
+  const setup=await call('/api/office/setup',{code,salt,proof});assert.equal(setup.status,201);
+  const session=await call('/api/session',undefined,setup.cookie);assert.equal(session.data.user.username,'ppc_user');assert.equal(session.data.user.role,'admin');assert.equal(session.data.user.must_change,false);
+  assert.equal((await call('/office-setup')).status,404);
+  assert.equal((await call('/api/office/setup',{code,salt,proof})).status,409);
+  assert.equal((await call('/api/admin/overview',undefined,setup.cookie)).data.users.length,1);
+});
