@@ -69,3 +69,34 @@ test('one-time authorized administrator setup closes permanently once created',a
   assert.equal((await call('/api/office/setup',{code,salt,proof})).status,409);
   assert.equal((await call('/api/admin/overview',undefined,setup.cookie)).data.users.length,1);
 });
+
+test('admin dashboard routes and password controls are present without exposing administrator data',async()=>{
+ const page=await call('/admin');assert.equal(page.status,200);
+ for(const id of ['admin-panel','stat-users','admin-users','admin-docs','admin-audit','admin-user-search','create-panel','reset-panel','confirm-password','create-confirm','reset-confirm'])assert.ok(page.data.includes('id="'+id+'"'),id);
+ assert.doesNotMatch(page.data,/verifier|OFFICE_PASSWORD_PEPPER/);
+ const script=await call('/office-rag.js');assert.equal(script.status,200);
+ assert.match(script.data,/function installPasswordEyes/);assert.match(script.data,/button.type='button'/);assert.match(script.data,/aria-pressed/);assert.match(script.data,/Show /);
+ assert.match(script.data,/passwords do not match/i);
+ const setup=await call('/office-setup.js');assert.equal(setup.status,200);assert.match(setup.data,/installPasswordEyes\(document\)/);
+ assert.equal((await call('/api/admin/overview')).status,401);
+});
+test('staff reset requires admin, revokes sessions, requires change, and prevents resetting administrator',async()=>{
+ db.exec('DELETE FROM office_rate;');
+ const admin=await call('/api/login',{username:'ppc_user',proof});assert.equal(admin.status,200);
+ const a=admin.cookie;const aId=admin.data.user.id;
+ assert.equal((await call('/api/admin/create',{username:'resetstaff',display_name:'Reset Staff',role:'user',salt,proof},a)).status,201);
+ const login=await call('/api/login',{username:'resetstaff',proof});assert.equal(login.status,200);
+ const s=login.cookie,id=login.data.user.id;
+ assert.equal((await call('/api/auth/change',{oldProof:proof,salt:fresh,proof:freshProof},s)).status,200);
+ assert.equal((await call('/api/admin/reset',{id:aId,salt,proof},s)).status,403);
+ assert.equal((await call('/api/admin/reset',{id:aId,salt,proof},a)).status,403);
+ const resetSalt='r'.repeat(22),resetProof='s'.repeat(43);
+ assert.equal((await call('/api/admin/reset',{id,salt:resetSalt,proof:resetProof},a)).status,200);
+ assert.equal((await call('/api/session',undefined,s)).status,401);
+ assert.equal((await call('/api/login',{username:'resetstaff',proof:freshProof})).status,401);
+ const next=await call('/api/login',{username:'resetstaff',proof:resetProof});assert.equal(next.status,200);assert.equal(next.data.user.must_change,true);
+ assert.equal((await call('/api/rag/sources',undefined,next.cookie)).status,403);
+ const overview=await call('/api/admin/overview',undefined,a);
+ assert.ok(overview.data.audit.some(x=>x.action==='password_reset'&&x.actor==='ppc_user'&&x.subject==='resetstaff'));
+});
+
